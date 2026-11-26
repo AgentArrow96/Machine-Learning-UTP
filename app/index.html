@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8" />
     <meta content="width=device-width, initial-scale=1.0" name="viewport" />
-    <title>Machine Learning Lectures 1-7: Guided Learning &amp; Exam Prep</title>
+    <title>Machine Learning Lectures 1-11: Guided Learning &amp; Exam Prep</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kalam:wght@400;700&amp;display=swap" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css" />
@@ -13,7 +13,6 @@
     <script defer src="assets/js/questions.js"></script>
     <script defer src="assets/js/diagrams.js"></script>
     <script defer src="assets/js/visuals.js"></script>
-    <script defer src="lecture-slides.js"></script>
     <script defer src="assets/js/app.js"></script>
 </head>
 <body>
@@ -21,7 +20,7 @@
         <aside class="sidebar" id="sidebar">
             <div class="brand">
                 <h1>Machine Learning</h1>
-                <p>TEB3123 · Lectures 1-7</p>
+                <p>TEB3123 · Lectures 1-11</p>
                 <p class="last-updated" id="last-updated" title="Fetching from GitHub...">
                     <span class="live-dot" aria-hidden="true"></span><span id="last-updated-text">Checking last update...</span>
                 </p>
@@ -29,18 +28,11 @@
             <div class="nav-panel">
                 <p class="nav-label fg-gold">EXAM PREP</p>
                 <button class="nav-btn nav-exam active" id="nav-home" data-nav="home">Quick Start</button>
-                <button class="nav-btn nav-exam" id="nav-snippets" data-nav="snippets">Important Code Snippets</button>
-                <button class="nav-btn nav-exam" id="nav-calculation" data-nav="calculation">Calculation</button>
                 <button class="nav-btn nav-exam" id="nav-cheat" data-nav="cheat">Master Cheat Sheet</button>
+                <button class="nav-btn nav-exam" id="nav-formulas" data-nav="formulas">Formula Sheet</button>
                 <button class="nav-btn nav-exam" id="nav-traps" data-nav="traps">Dangerous Confusions</button>
                 <button class="nav-btn nav-exam" id="nav-simulator" data-nav="simulator">MCQ Simulator</button>
                 <button class="nav-btn nav-exam" id="nav-strategy" data-nav="strategy">Test Strategy</button>
-            </div>
-            <div class="nav-panel">
-                <p class="nav-label fg-gold">GROUP PROJECT</p>
-                <a class="nav-btn nav-project" id="nav-floodnet" href="floodnet/index.html" data-local-href="../gp/web/index.html" target="_blank" rel="noopener">FloodNet project<span class="nav-ext" aria-hidden="true">↗</span></a>
-                <!-- GitHub Pages publishes the FloodNet story page at floodnet/ (its dashboard is floodnet/app.html) (see .github/workflows/deploy-pages.yml); opened from the repository it lives at ../gp/web/. -->
-                <script>if (!location.hostname.endsWith('github.io')) { const link = document.getElementById('nav-floodnet'); link.href = link.dataset.localHref; }</script>
             </div>
             <details class="nav-module">
                 <summary class="nav-module-summary fg-l1"><span>LECTURE 1</span><span class="chevron">⌄</span></summary>
@@ -139,6 +131,67 @@
                     <button class="nav-btn nav-l7" id="nav-l7-prep" data-nav="l7-prep">MCQ prep</button>
                 </div>
             </details>
+            <details class="nav-module">
+                <summary class="nav-module-summary fg-l8"><span>LECTURE 8</span><span class="chevron">⌄</span></summary>
+                <div class="nav-module-body">
+                    <button class="nav-btn nav-l8" id="nav-l8-why" data-nav="l8-why">Learning without labels</button>
+                    <button class="nav-btn nav-l8" id="nav-l8-kmeans" data-nav="l8-kmeans">Distance & K-means</button>
+                    <button class="nav-btn nav-l8" id="nav-l8-hier" data-nav="l8-hier">Hierarchical clustering</button>
+                    <button class="nav-btn nav-l8" id="nav-l8-rules" data-nav="l8-rules">Association rules</button>
+                    <button class="nav-btn nav-l8" id="nav-l8-pca" data-nav="l8-pca">Selection, extraction & PCA</button>
+                    <button class="nav-btn nav-l8" id="nav-l8-maps" data-nav="l8-maps">FA, ICA, Isomap, t-SNE, UMAP</button>
+                    <button class="nav-btn nav-l8" id="nav-l8-pdf" data-nav="l8-pdf">Notes (full PDF)</button>
+                    <button class="nav-btn nav-l8" id="nav-l8-notes" data-nav="l8-notes">Full intuitive explanation</button>
+                    <button class="nav-btn nav-l8" id="nav-l8-subjective" data-nav="l8-subjective">Subjective exam prep</button>
+                    <button class="nav-btn nav-l8" id="nav-l8-prep" data-nav="l8-prep">MCQ prep</button>
+                </div>
+            </details>
+            <details class="nav-module">
+                <summary class="nav-module-summary fg-l9"><span>LECTURE 9</span><span class="chevron">⌄</span></summary>
+                <div class="nav-module-body">
+                    <button class="nav-btn nav-l9" id="nav-l9-why" data-nav="l9-why">Learning from consequences</button>
+                    <button class="nav-btn nav-l9" id="nav-l9-loop" data-nav="l9-loop">State, action, reward, return</button>
+                    <button class="nav-btn nav-l9" id="nav-l9-qtable" data-nav="l9-qtable">Q-values & the Q-table</button>
+                    <button class="nav-btn nav-l9" id="nav-l9-update" data-nav="l9-update">The Q-learning update</button>
+                    <button class="nav-btn nav-l9" id="nav-l9-explore" data-nav="l9-explore">Exploration & epsilon-greedy</button>
+                    <button class="nav-btn nav-l9" id="nav-l9-taxi" data-nav="l9-taxi">Taxi-v3 case study</button>
+                    <button class="nav-btn nav-l9" id="nav-l9-pdf" data-nav="l9-pdf">Notes (full PDF)</button>
+                    <button class="nav-btn nav-l9" id="nav-l9-notes" data-nav="l9-notes">Full intuitive explanation</button>
+                    <button class="nav-btn nav-l9" id="nav-l9-subjective" data-nav="l9-subjective">Subjective exam prep</button>
+                    <button class="nav-btn nav-l9" id="nav-l9-prep" data-nav="l9-prep">MCQ prep</button>
+                </div>
+            </details>
+            <details class="nav-module">
+                <summary class="nav-module-summary fg-l10"><span>LECTURE 10</span><span class="chevron">⌄</span></summary>
+                <div class="nav-module-body">
+                    <button class="nav-btn nav-l10" id="nav-l10-why" data-nav="l10-why">Why deep learning</button>
+                    <button class="nav-btn nav-l10" id="nav-l10-rnn" data-nav="l10-rnn">Recurrent networks</button>
+                    <button class="nav-btn nav-l10" id="nav-l10-lstm" data-nav="l10-lstm">LSTM gates</button>
+                    <button class="nav-btn nav-l10" id="nav-l10-seq" data-nav="l10-seq">Sequences as tensors</button>
+                    <button class="nav-btn nav-l10" id="nav-l10-conv" data-nav="l10-conv">Convolution, stride, padding</button>
+                    <button class="nav-btn nav-l10" id="nav-l10-cnn" data-nav="l10-cnn">Pooling, softmax & CNNs</button>
+                    <button class="nav-btn nav-l10" id="nav-l10-pdf" data-nav="l10-pdf">Notes (full PDF)</button>
+                    <button class="nav-btn nav-l10" id="nav-l10-notes" data-nav="l10-notes">Full intuitive explanation</button>
+                    <button class="nav-btn nav-l10" id="nav-l10-subjective" data-nav="l10-subjective">Subjective exam prep</button>
+                    <button class="nav-btn nav-l10" id="nav-l10-prep" data-nav="l10-prep">MCQ prep</button>
+                </div>
+            </details>
+            <details class="nav-module">
+                <summary class="nav-module-summary fg-l11"><span>LECTURE 11</span><span class="chevron">⌄</span></summary>
+                <div class="nav-module-body">
+                    <button class="nav-btn nav-l11" id="nav-l11-why" data-nav="l11-why">Unseen cases & model types</button>
+                    <button class="nav-btn nav-l11" id="nav-l11-stages" data-nav="l11-stages">Representation · evaluation · optimization</button>
+                    <button class="nav-btn nav-l11" id="nav-l11-split" data-nav="l11-split">Train, validation, test & k-fold</button>
+                    <button class="nav-btn nav-l11" id="nav-l11-confusion" data-nav="l11-confusion">Confusion matrix & metrics</button>
+                    <button class="nav-btn nav-l11" id="nav-l11-roc" data-nav="l11-roc">Thresholds, ROC & PR curves</button>
+                    <button class="nav-btn nav-l11" id="nav-l11-cluster" data-nav="l11-cluster">Evaluating clusters</button>
+                    <button class="nav-btn nav-l11" id="nav-l11-regress" data-nav="l11-regress">Regression metrics</button>
+                    <button class="nav-btn nav-l11" id="nav-l11-pdf" data-nav="l11-pdf">Notes (full PDF)</button>
+                    <button class="nav-btn nav-l11" id="nav-l11-notes" data-nav="l11-notes">Full intuitive explanation</button>
+                    <button class="nav-btn nav-l11" id="nav-l11-subjective" data-nav="l11-subjective">Subjective exam prep</button>
+                    <button class="nav-btn nav-l11" id="nav-l11-prep" data-nav="l11-prep">MCQ prep</button>
+                </div>
+            </details>
         </aside>
         <button aria-controls="sidebar" aria-expanded="false" aria-label="Open navigation" class="mobile-menu" id="mobile-menu" data-action="toggle-sidebar"><span class="bars" aria-hidden="true"></span></button>
         <button type="button" class="contents-fab" id="contents-fab" data-action="contents" title="Back to the section list" hidden>↑ Contents</button>
@@ -149,9 +202,8 @@
                     <button data-action="reset-progress">↺ Reset progress</button>
                 </div>
                 <section class="page-section hidden" data-page="home" id="sec-home"></section>
-                <section class="page-section hidden" data-page="snippets" id="sec-snippets"></section>
-                <section class="page-section hidden" data-page="calculation" id="sec-calculation"></section>
                 <section class="page-section hidden" data-page="cheat" id="sec-cheat"></section>
+                <section class="page-section hidden" data-page="formulas" id="sec-formulas"></section>
                 <section class="page-section hidden" data-page="traps" id="sec-traps"></section>
                 <section class="page-section hidden" data-page="simulator" id="sec-simulator"></section>
                 <section class="page-section hidden" data-page="strategy" id="sec-strategy"></section>
@@ -217,6 +269,47 @@
                 <section class="page-section hidden" data-page="l7-notes" id="sec-l7-notes"></section>
                 <section class="page-section hidden" data-page="l7-subjective" id="sec-l7-subjective"></section>
                 <section class="page-section hidden" data-page="l7-prep" id="sec-l7-prep"></section>
+                <section class="page-section hidden" data-page="l8-why" id="sec-l8-why"></section>
+                <section class="page-section hidden" data-page="l8-kmeans" id="sec-l8-kmeans"></section>
+                <section class="page-section hidden" data-page="l8-hier" id="sec-l8-hier"></section>
+                <section class="page-section hidden" data-page="l8-rules" id="sec-l8-rules"></section>
+                <section class="page-section hidden" data-page="l8-pca" id="sec-l8-pca"></section>
+                <section class="page-section hidden" data-page="l8-maps" id="sec-l8-maps"></section>
+                <section class="page-section hidden" data-page="l8-pdf" id="sec-l8-pdf"></section>
+                <section class="page-section hidden" data-page="l8-notes" id="sec-l8-notes"></section>
+                <section class="page-section hidden" data-page="l8-subjective" id="sec-l8-subjective"></section>
+                <section class="page-section hidden" data-page="l8-prep" id="sec-l8-prep"></section>
+                <section class="page-section hidden" data-page="l9-why" id="sec-l9-why"></section>
+                <section class="page-section hidden" data-page="l9-loop" id="sec-l9-loop"></section>
+                <section class="page-section hidden" data-page="l9-qtable" id="sec-l9-qtable"></section>
+                <section class="page-section hidden" data-page="l9-update" id="sec-l9-update"></section>
+                <section class="page-section hidden" data-page="l9-explore" id="sec-l9-explore"></section>
+                <section class="page-section hidden" data-page="l9-taxi" id="sec-l9-taxi"></section>
+                <section class="page-section hidden" data-page="l9-pdf" id="sec-l9-pdf"></section>
+                <section class="page-section hidden" data-page="l9-notes" id="sec-l9-notes"></section>
+                <section class="page-section hidden" data-page="l9-subjective" id="sec-l9-subjective"></section>
+                <section class="page-section hidden" data-page="l9-prep" id="sec-l9-prep"></section>
+                <section class="page-section hidden" data-page="l10-why" id="sec-l10-why"></section>
+                <section class="page-section hidden" data-page="l10-rnn" id="sec-l10-rnn"></section>
+                <section class="page-section hidden" data-page="l10-lstm" id="sec-l10-lstm"></section>
+                <section class="page-section hidden" data-page="l10-seq" id="sec-l10-seq"></section>
+                <section class="page-section hidden" data-page="l10-conv" id="sec-l10-conv"></section>
+                <section class="page-section hidden" data-page="l10-cnn" id="sec-l10-cnn"></section>
+                <section class="page-section hidden" data-page="l10-pdf" id="sec-l10-pdf"></section>
+                <section class="page-section hidden" data-page="l10-notes" id="sec-l10-notes"></section>
+                <section class="page-section hidden" data-page="l10-subjective" id="sec-l10-subjective"></section>
+                <section class="page-section hidden" data-page="l10-prep" id="sec-l10-prep"></section>
+                <section class="page-section hidden" data-page="l11-why" id="sec-l11-why"></section>
+                <section class="page-section hidden" data-page="l11-stages" id="sec-l11-stages"></section>
+                <section class="page-section hidden" data-page="l11-split" id="sec-l11-split"></section>
+                <section class="page-section hidden" data-page="l11-confusion" id="sec-l11-confusion"></section>
+                <section class="page-section hidden" data-page="l11-roc" id="sec-l11-roc"></section>
+                <section class="page-section hidden" data-page="l11-cluster" id="sec-l11-cluster"></section>
+                <section class="page-section hidden" data-page="l11-regress" id="sec-l11-regress"></section>
+                <section class="page-section hidden" data-page="l11-pdf" id="sec-l11-pdf"></section>
+                <section class="page-section hidden" data-page="l11-notes" id="sec-l11-notes"></section>
+                <section class="page-section hidden" data-page="l11-subjective" id="sec-l11-subjective"></section>
+                <section class="page-section hidden" data-page="l11-prep" id="sec-l11-prep"></section>
 
             </div>
         </main>

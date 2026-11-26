@@ -79,96 +79,32 @@
         document.addEventListener('input', e => { if (e.target.matches('.toc-search')) tocFilter(e.target); });
         document.addEventListener('change', e => { if (e.target.id === 'quiz-mode') updateModeNote(); });
 
-        // Code snippets: lecture filters, search and recall practice
-        function filterSnippets() {
-            const sec = document.getElementById('sec-snippets');
-            if (!sec || !sec.querySelector('#cs-search')) return;
-            const chapter = sec.querySelector('.cs-chip.on').dataset.csChip;
-            const query = sec.querySelector('#cs-search').value.trim().toLowerCase();
+        // Formula Sheet: lecture chips, search and recall mode
+        function ffApply() {
+            const sec = document.getElementById('sec-formulas'); if (!sec) return;
+            const chip = sec.querySelector('.ff-chip.on'), ch = chip ? chip.dataset.ffChip : 'all';
+            const q = (sec.querySelector('#ff-search').value || '').trim().toLowerCase();
+            const inCh = el => ch === 'all' || el.dataset.ffCh.split(' ').includes(ch);
             let shown = 0;
-            sec.querySelectorAll('[data-cs-card]').forEach(card => {
-                const match = (chapter === 'all' || card.dataset.csCh === chapter) &&
-                    (!query || card.textContent.toLowerCase().includes(query));
-                card.hidden = !match;
-                const index = sec.querySelector('[data-cs-index="' + card.id.slice(8) + '"]');
-                if (index) index.closest('tr').hidden = !match;
-                if (match) shown++;
-            });
-            sec.querySelectorAll('.cs-group').forEach(group => { group.hidden = !group.querySelector('[data-cs-card]:not([hidden])'); });
-            sec.querySelector('.cs-empty').hidden = shown > 0;
-            sec.querySelector('.cs-count').textContent = 'Showing ' + shown + ' of ' + sec.querySelectorAll('[data-cs-card]').length + ' snippets';
+            sec.querySelectorAll('.ff-card').forEach(c => { const hit = inCh(c) && (!q || c.dataset.ffText.includes(q)); c.hidden = !hit; if (hit) shown++; });
+            sec.querySelectorAll('.ff-tier').forEach(t => { t.hidden = !t.querySelector('.ff-card:not([hidden])'); });
+            sec.querySelectorAll('.ff-table tbody tr').forEach(r => { r.hidden = !inCh(r); });
+            sec.querySelector('.ff-empty').hidden = shown > 0;
         }
         document.addEventListener('click', e => {
-            const sec = document.getElementById('sec-snippets');
-            if (!sec || !sec.contains(e.target)) return;
-            const chip = e.target.closest('[data-cs-chip]');
-            if (chip) {
-                sec.querySelectorAll('[data-cs-chip]').forEach(btn => {
-                    btn.classList.toggle('on', btn === chip);
-                    btn.setAttribute('aria-pressed', String(btn === chip));
-                });
-                filterSnippets();
+            const chip = e.target.closest('[data-ff-chip]');
+            if (chip) { chip.parentElement.querySelectorAll('.ff-chip').forEach(b => b.classList.toggle('on', b === chip)); ffApply(); return; }
+            const rec = e.target.closest('[data-ff-recall]');
+            if (rec) {
+                const sec = document.getElementById('sec-formulas'), on = sec.classList.toggle('ff-recall-on');
+                rec.setAttribute('aria-pressed', String(on)); rec.textContent = on ? 'Recall mode: on' : 'Recall mode';
+                sec.querySelectorAll('.ff-base.shown, .ff-tbase.shown').forEach(b => b.classList.remove('shown'));
                 return;
             }
-            const recall = e.target.closest('[data-cs-recall]');
-            if (recall) {
-                const on = recall.getAttribute('aria-pressed') !== 'true';
-                recall.setAttribute('aria-pressed', String(on));
-                recall.textContent = on ? 'Recall mode: on' : 'Recall mode';
-                sec.querySelectorAll('[data-cs-reveal]').forEach(btn => {
-                    btn.hidden = !on;
-                    btn.setAttribute('aria-expanded', 'false');
-                    btn.textContent = 'Reveal code';
-                    document.getElementById(btn.getAttribute('aria-controls')).hidden = on;
-                });
-                return;
-            }
-            const reveal = e.target.closest('[data-cs-reveal]');
-            if (reveal) {
-                const code = document.getElementById(reveal.getAttribute('aria-controls'));
-                code.hidden = !code.hidden;
-                reveal.setAttribute('aria-expanded', String(!code.hidden));
-                reveal.textContent = code.hidden ? 'Reveal code' : 'Hide code';
-                return;
-            }
-            const index = e.target.closest('[data-cs-index]');
-            if (index) { sec.querySelector('.cs-index').open = false; jumpTo('snippet-' + index.dataset.csIndex); }
+            const base = e.target.closest('.ff-base, .ff-tbase');
+            if (base && base.closest('.ff-recall-on')) base.classList.toggle('shown');
         });
-        document.addEventListener('input', e => { if (e.target.id === 'cs-search') filterSnippets(); });
-
-        // Calculation reference: lecture filters and search
-        function filterCalculations() {
-            const sec = document.getElementById('sec-calculation');
-            if (!sec || !sec.querySelector('#calc-search')) return;
-            const chapter = sec.querySelector('[data-calc-chip].on').dataset.calcChip;
-            const query = sec.querySelector('#calc-search').value.trim().toLowerCase();
-            const cards = sec.querySelectorAll('.calc-card');
-            let shown = 0;
-            cards.forEach(card => {
-                const match = (chapter === 'all' || card.dataset.calcCh === chapter) &&
-                    (!query || card.textContent.toLowerCase().includes(query));
-                card.hidden = !match;
-                if (match) shown++;
-            });
-            sec.querySelectorAll('.calc-group').forEach(group => {
-                group.hidden = !group.querySelector('.calc-card:not([hidden])');
-            });
-            sec.querySelector('.calc-empty').hidden = shown > 0;
-            sec.querySelector('.calc-count').textContent = 'Showing ' + shown + ' of ' + cards.length + ' calculations';
-            fitMath(sec);
-        }
-        document.addEventListener('click', e => {
-            const chip = e.target.closest('[data-calc-chip]');
-            if (!chip) return;
-            const sec = chip.closest('#sec-calculation');
-            if (!sec) return;
-            sec.querySelectorAll('[data-calc-chip]').forEach(btn => {
-                btn.classList.toggle('on', btn === chip);
-                btn.setAttribute('aria-pressed', String(btn === chip));
-            });
-            filterCalculations();
-        });
-        document.addEventListener('input', e => { if (e.target.id === 'calc-search') filterCalculations(); });
+        document.addEventListener('input', e => { if (e.target.id === 'ff-search') ffApply(); });
 
         // Diagrams
         function fillDiagrams(root) {

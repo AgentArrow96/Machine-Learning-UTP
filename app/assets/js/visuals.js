@@ -5,7 +5,8 @@ const V = {
     C: {
         sky: '#0284c7', skyS: '#e0f2fe', lime: '#65a30d', limeS: '#ecfccb', indigo: '#4f46e5', indigoS: '#e0e7ff',
         rose: '#e11d48', roseS: '#ffe4e6', amber: '#d97706', amberS: '#fef3c7', green: '#059669', greenS: '#d1fae5',
-        violet: '#7c3aed', violetS: '#ede9fe', slate: '#475569', slateS: '#f1f5f9', ink: '#1e293b', red: '#dc2626'
+        violet: '#7c3aed', violetS: '#ede9fe', slate: '#475569', slateS: '#f1f5f9', ink: '#1e293b', red: '#dc2626',
+        orange: '#ea580c', orangeS: '#ffedd5', blue: '#2563eb', blueS: '#dbeafe', teal: '#0d9488', fuchsia: '#c026d3', cyan: '#0891b2'
     },
     rng(seed) {
         let a = seed >>> 0;
@@ -376,6 +377,730 @@ ML_VIS.l1_overfit = function (root) {
         read.innerHTML = `Degree ${deg}: training error <b>${V.fmt(tr, 3)}</b>, test error <b>${V.fmt(te, 3)}</b>. ${verdict}`;
     }
     draw();
+};
+// Lecture 10 - deep learning widgets
+
+// An RNN unrolled: the same weights at every step, and how far back the influence reaches
+ML_VIS.l10_rnn = function (root) {
+    let wx = 0.8, wh = 0.5, b = 0.1, h0 = 0.2, xs = [0.5, -0.4, 0.9, 0.2];
+    const W = 640, H = 270, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    const inp = V.h('input', { class: 'vis-input', value: xs.join(', '), size: 18, 'aria-label': 'Input sequence' });
+    inp.addEventListener('input', () => { const v = inp.value.split(/[ ,;]+/).map(Number).filter(Number.isFinite).slice(0, 6); if (v.length) { xs = v; draw(); } });
+    root.append(V.h('div', { class: 'vis-row' }, V.slider('W_x', -2, 2, 0.05, wx, v => { wx = v; draw(); }, v => Number(v).toFixed(2)), V.slider('W_h', -2, 2, 0.05, wh, v => { wh = v; draw(); }, v => Number(v).toFixed(2)),
+        V.slider('b_h', -1, 1, 0.05, b, v => { b = v; draw(); }, v => Number(v).toFixed(2))), V.h('div', { class: 'vis-row' }, V.h('label', {}, 'inputs x₁...x_T: ', inp), V.btn('Slide 21 example', () => { wx = 0.8; wh = 0.5; b = 0.1; xs = [0.5, -0.4, 0.9, 0.2]; inp.value = xs.join(', '); draw(); })), svg, read);
+    function draw() {
+        V.clear(svg); const rr = V.rng(7), n = xs.length, hs = [h0], zs = [];
+        xs.forEach((x, t) => { const z = wx * x + wh * hs[t] + b; zs.push(z); hs.push(Math.tanh(z)); });
+        const cx = t => 90 + t * (520 / n) + 30;
+        V.rrect(svg, 10, 100, 54, 44, '#94a3b8', '#f8fafc', rr); V.text(svg, 37, 114, 'h₀', { size: 13 }); V.text(svg, 37, 132, V.fmt(h0, 2), { size: 13, weight: 700 });
+        xs.forEach((x, t) => {
+            const X = cx(t);
+            V.rrect(svg, X - 40, 92, 80, 60, V.C.blue, V.C.blueS, rr);
+            V.text(svg, X, 108, 'tanh', { size: 12, color: '#475569' }); V.text(svg, X, 128, 'h' + (t + 1) + ' = ' + V.fmt(hs[t + 1], 3), { size: 13, weight: 700, color: V.C.blue });
+            V.text(svg, X, 145, 'z = ' + V.fmt(zs[t], 2), { size: 10.5, color: '#64748b' });
+            V.arrow(svg, X, 222, X, 156, '#64748b', 1.4, rr); V.text(svg, X, 238, 'x' + (t + 1) + ' = ' + x, { size: 13 });
+            V.arrow(svg, X - (t ? 520 / n - 40 : X - 64), 122, X - 42, 122, V.C.orange, 1.8, rr);
+            V.arrow(svg, X, 90, X, 50, '#94a3b8', 1.2, rr); V.text(svg, X, 40, 'ŷ' + (t + 1), { size: 12, color: '#94a3b8' });
+        });
+        V.text(svg, 320, 18, 'same W_x, W_h, b_h in every box - the orange arrow carries the hidden state', { size: 12, color: '#64748b' });
+        let sens = 1; for (let t = 1; t < n; t++) sens *= wh * (1 - hs[t + 1] ** 2);
+        read.innerHTML = `Step 1: $z_1 = ${V.fmt(wx, 2)}(${xs[0]}) + ${V.fmt(wh, 2)}(${h0}) + ${V.fmt(b, 2)} = ${V.fmt(zs[0], 3)}$, so $h_1=\\tanh(${V.fmt(zs[0], 3)})\\approx${V.fmt(hs[1], 3)}$. ` +
+            `How much does $h_${n}$ still react to a change in $h_1$? Backpropagation through time multiplies one factor $W_h(1-h_t^2)$ per step: ${V.fmt(sens, 4)}. ` + (Math.abs(sens) < 0.05 ? 'Almost nothing survives - the early input is effectively forgotten (vanishing).' : Math.abs(sens) > 2 ? 'The factor grows - gradients could explode.' : 'Some influence survives over this short sequence.');
+        renderMath(read);
+    }
+    draw();
+};
+
+// Repeated factors: vanishing, exploding and clipping
+ML_VIS.l10_vanish = function (root) {
+    let f = 0.5, T = 20, clip = false, lstm = false;
+    const W = 600, H = 280, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    const cb = (lab, on) => { const c = V.h('input', { type: 'checkbox' }); c.addEventListener('change', () => on(c.checked)); return V.h('label', {}, c, ' ' + lab); };
+    root.append(V.h('div', { class: 'vis-row' }, V.slider('factor per step', 0.3, 1.5, 0.05, f, v => { f = v; draw(); }, v => Number(v).toFixed(2)), V.slider('steps back', 2, 40, 1, T, v => { T = v; draw(); }),
+        cb('clip gradient norm at 5', v => { clip = v; draw(); }), cb('compare an LSTM path (forget gate 0.95)', v => { lstm = v; draw(); })), svg, read);
+    function draw() {
+        V.clear(svg); const rr = V.rng(3), x0 = 60, y0 = 240, w = 520, h = 210;
+        const lg = v => Math.log10(Math.max(1e-8, v)), Y = v => y0 - (lg(v) + 8) / 12 * h, X = k => x0 + k / T * w;
+        V.rline(svg, x0, y0, x0 + w, y0, '#94a3b8', 1.2, rr); V.rline(svg, x0, y0, x0, y0 - h, '#94a3b8', 1.2, rr);
+        [1e-8, 1e-6, 1e-4, 1e-2, 1, 1e2, 1e4].forEach(v => { svg.append(V.s('line', { x1: x0, y1: Y(v), x2: x0 + w, y2: Y(v), stroke: '#f1f5f9' })); V.text(svg, x0 - 6, Y(v), v >= 1 ? String(v) : '1e' + Math.round(lg(v)), { size: 10, color: '#94a3b8', anchor: 'end' }); });
+        V.text(svg, x0 + w / 2, 268, 'steps back through time', { size: 11, color: '#64748b' });
+        const path = (fn, col) => { let d = ''; for (let k = 0; k <= T; k++) d += (k ? 'L' : 'M') + X(k) + ' ' + Y(fn(k)); svg.append(V.s('path', { d, fill: 'none', stroke: col, 'stroke-width': 2.6 })); };
+        path(k => clip ? Math.min(5, f ** k) : f ** k, f < 1 ? V.C.rose : f > 1 ? V.C.orange : V.C.slate);
+        if (lstm) path(k => 0.95 ** k, V.C.green);
+        V.text(svg, x0 + 10, 20, `gradient surviving after k steps = ${V.fmt(f, 2)}^k` + (lstm ? '   (green: 0.95^k along the cell state)' : ''), { size: 12, color: '#334155', anchor: 'start' });
+        const end = f ** T;
+        read.innerHTML = `After ${T} steps the signal is ${V.fmt(f, 2)}^${T} = <b>${end < 1e-3 || end > 1e4 ? end.toExponential(2) : V.fmt(end, 4)}</b>. ` + (f < 1 ? 'Factors below 1 shrink it towards zero: early inputs barely change the weights (vanishing gradient). Five factors of 0.5 already leave 0.03125.' : f > 1 ? 'Factors above 1 blow it up: updates become unstable (exploding gradient)' + (clip ? ', which clipping caps at 5.' : '; gradient clipping caps the size.') : 'A factor of exactly 1 neither shrinks nor grows.') +
+            (lstm ? ' Along the LSTM cell state the factor is the forget gate, so with f ≈ 0.95 about ' + V.fmt(0.95 ** T, 3) + ' survives.' : '');
+    }
+    draw();
+};
+
+// One LSTM step: retain, write, expose
+ML_VIS.l10_lstm = function (root) {
+    let cp = 0.8, f = 0.9, i = 0.6, cc = 0.5, o = 0.7;
+    const W = 640, H = 300, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    const sl = (lab, min, max, v, set) => V.slider(lab, min, max, 0.01, v, x => { set(x); draw(); }, x => Number(x).toFixed(2));
+    root.append(V.h('div', { class: 'vis-row' }, sl('old memory c(t-1)', -2, 2, cp, v => cp = v), sl('forget gate f', 0, 1, f, v => f = v), sl('input gate i', 0, 1, i, v => i = v)),
+        V.h('div', { class: 'vis-row' }, sl('candidate c̃', -1, 1, cc, v => cc = v), sl('output gate o', 0, 1, o, v => o = v), V.btn('Slide 32 values', () => { [cp, f, i, cc, o] = [0.8, 0.9, 0.6, 0.5, 0.7]; root.querySelectorAll('input[type=range]').forEach((r, k) => { r.value = [cp, f, i, cc, o][k]; r.nextSibling.textContent = Number(r.value).toFixed(2); }); draw(); })), svg, read);
+    function draw() {
+        V.clear(svg); const rr = V.rng(12), keep = f * cp, write = i * cc, c = keep + write, h = o * Math.tanh(c);
+        const box = (x, y, w, hh, t1, t2, col, fill) => { V.rrect(svg, x, y, w, hh, col, fill, rr); V.text(svg, x + w / 2, y + hh / 2 - 9, t1, { size: 13, color: '#475569' }); V.text(svg, x + w / 2, y + hh / 2 + 10, t2, { size: 15, weight: 700, color: col }); };
+        // conveyor belt
+        V.rline(svg, 20, 60, 620, 60, V.C.blue, 4, rr); V.text(svg, 22, 14, 'cell state = long-term memory (blue line)', { size: 12, color: V.C.blue, anchor: 'start' });
+        box(30, 80, 110, 56, 'old c(t-1)', V.fmt(cp, 2), '#475569', '#f8fafc');
+        box(170, 30, 110, 60, 'retain f·c', V.fmt(keep, 3), V.C.blue, V.C.blueS);
+        box(320, 30, 110, 60, 'write i·c̃', '+ ' + V.fmt(write, 3), V.C.green, V.C.greenS);
+        box(470, 30, 130, 60, 'new c(t)', V.fmt(c, 3), V.C.blue, '#fff');
+        V.arrow(svg, 535, 92, 535, 160, '#64748b', 1.6, rr);
+        box(470, 165, 130, 56, 'tanh(c(t))', V.fmt(Math.tanh(c), 3), '#475569', '#f8fafc');
+        box(300, 165, 140, 56, 'expose h = o·tanh(c)', V.fmt(h, 3), V.C.orange, V.C.orangeS);
+        V.arrow(svg, 466, 193, 444, 193, '#64748b', 1.6, rr);
+        // gate bars
+        [['f', f, V.C.blue], ['i', i, V.C.green], ['o', o, V.C.orange]].forEach(([n, v, col], k) => { const x = 40 + k * 70; svg.append(V.s('rect', { x, y: 170, width: 26, height: 100, fill: '#f1f5f9', rx: 4 })); svg.append(V.s('rect', { x, y: 270 - v * 100, width: 26, height: v * 100, fill: col, rx: 4 })); V.text(svg, x + 13, 286, n + ' = ' + V.fmt(v, 2), { size: 11 }); });
+        V.text(svg, 115, 160, 'sigmoid gates, 0 to 1', { size: 11, color: '#64748b' });
+        read.innerHTML = `$c_t = f_t c_{t-1} + i_t\\tilde c_t = ${V.fmt(f, 2)}(${V.fmt(cp, 2)}) + ${V.fmt(i, 2)}(${V.fmt(cc, 2)}) = ${V.fmt(keep, 3)} + ${V.fmt(write, 3)} = ${V.fmt(c, 3)}$ and $h_t = o_t\\tanh(c_t) = ${V.fmt(o, 2)}\\tanh(${V.fmt(c, 3)}) \\approx ${V.fmt(h, 3)}$. ` +
+            (f > 0.95 ? 'A forget gate near 1 carries the old memory almost unchanged - the additive path that helps gradients travel. ' : f < 0.1 ? 'A forget gate near 0 wipes the old memory. ' : '') + (o < 0.15 ? 'A tiny output gate hides the memory from this step without erasing it from the cell state.' : 'The output gate only scales what is exposed; it never changes $c_t$.');
+        renderMath(read);
+    }
+    draw();
+};
+
+// Sliding windows become a 3D tensor: samples x time steps x features
+ML_VIS.l10_tensor3d = async function (root) {
+    const base = [10, 12, 15, 18, 20, 23, 25, 28, 30, 33, 35, 38];
+    let w = 3, F = 1;
+    const read = V.h('p', { class: 'vis-readout' });
+    root.append(V.h('div', { class: 'vis-row' }, V.slider('window length (time steps)', 2, 6, 1, w, v => { w = v; build(); }), V.slider('features per step', 1, 3, 1, F, v => { F = v; build(); })), read);
+    const sc = await V.scene3d(root, { radius: 11, phi: 1.0, theta: 0.65, target: [0, 0, 0], label: 'Sequence tensor' });
+    if (!sc) return;
+    const { THREE, scene } = sc;
+    let group = null;
+    const cols = [0x2563eb, 0x059669, 0xd97706];
+    function build() {
+        if (group) scene.remove(group);
+        group = new THREE.Group(); scene.add(group);
+        const n = base.length - w, s = 0.55;
+        for (let a = 0; a < n; a++) for (let t = 0; t < w; t++) for (let f = 0; f < F; f++) {
+            const cube = new THREE.Mesh(new THREE.BoxGeometry(s * .9, s * .9, s * .9), new THREE.MeshLambertMaterial({ color: cols[f], transparent: true, opacity: a === 0 ? 0.95 : 0.55 }));
+            cube.position.set((t - w / 2) * s, (n / 2 - a) * s, (f - F / 2) * s); group.add(cube);
+        }
+        const lab = (txt, p, c) => { const l = V.label3d(THREE, txt, c, .32); l.position.set(...p); group.add(l); };
+        lab('time steps = ' + w, [0, (n / 2 + 1.3) * s, 0], '#2563eb');
+        lab('samples = ' + n, [(-w / 2 - 2.6) * s, 0, 0], '#0f172a');
+        lab('features = ' + F, [(w / 2 + 1.6) * s, (n / 2) * s, (F / 2 + .6) * s], '#d97706');
+        sc.dirty();
+        const wins = []; for (let k = 0; k < Math.min(3, n); k++) wins.push(`[${base.slice(k, k + w).join(', ')}] → ${base[k + w]}`);
+        read.innerHTML = `A series of ${base.length} readings with a window of ${w} gives $L-w = ${base.length} - ${w} = ${n}$ samples, so <code>X.shape = (${n}, ${w}, ${F})</code> and <code>y.shape = (${n},)</code>. First windows: ${wins.join('; ')}. ` +
+            (F > 1 ? 'Adding measurements at each step (load, humidity...) grows only the last axis.' : 'One measurement per step means the last axis is 1 - <code>[..., None]</code> adds it.') + ' The front slab (solid) is the first sample.';
+        renderMath(read);
+    }
+    build();
+};
+
+// Convolution step by step, with stride, padding and ReLU
+ML_VIS.l10_conv = function (root) {
+    const IMGS = {
+        slide: [[1, 1, 1, 0, 0], [0, 1, 1, 1, 0], [0, 0, 1, 1, 1], [0, 0, 1, 1, 0], [0, 1, 1, 0, 0]],
+        seven: [[0, 0, 0, 0, 0, 0, 0], [0, 1, 1, 1, 1, 1, 0], [0, 0, 0, 0, 1, 1, 0], [0, 0, 0, 1, 1, 0, 0], [0, 0, 1, 1, 0, 0, 0], [0, 0, 1, 1, 0, 0, 0], [0, 0, 1, 0, 0, 0, 0]]
+    };
+    const KERNELS = { slide: [[1, 0, 1], [0, 1, 0], [1, 0, 1]], vert: [[1, 0, -1], [1, 0, -1], [1, 0, -1]], horiz: [[1, 1, 1], [0, 0, 0], [-1, -1, -1]], diag: [[1, 0], [0, -1]] };
+    let img = 'slide', ker = 'slide', S = 1, pad = 'valid', relu = false, pos = 0, timer = null;
+    const W = 640, H = 290, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    const stop = () => { if (timer) { clearInterval(timer); timer = null; play.textContent = 'Play'; } };
+    const play = V.btn('Play', () => { if (timer) { stop(); return; } play.textContent = 'Pause'; timer = setInterval(() => { const n = geom().out ** 2; pos = (pos + 1) % n; draw(); if (pos === n - 1) stop(); }, 650); }, 'primary');
+    root.append(V.h('div', { class: 'vis-row' }, V.seg([['slide', '5x5 image (slide 54)'], ['seven', '7x7 digit']], img, v => { img = v; pos = 0; draw(); }),
+        V.seg([['slide', 'Slide kernel'], ['vert', 'Vertical edge'], ['horiz', 'Horizontal edge'], ['diag', '2x2 (notes)']], ker, v => { ker = v; pos = 0; draw(); })),
+        V.h('div', { class: 'vis-row' }, V.seg([['1', 'stride 1'], ['2', 'stride 2']], '1', v => { S = +v; pos = 0; draw(); }), V.seg([['valid', 'VALID'], ['same', 'SAME']], pad, v => { pad = v; pos = 0; draw(); }),
+            (() => { const c = V.h('input', { type: 'checkbox' }); c.addEventListener('change', () => { relu = c.checked; draw(); }); return V.h('label', {}, c, ' apply ReLU'); })(),
+            V.btn('← Prev', () => { stop(); const n = geom().out ** 2; pos = (pos - 1 + n) % n; draw(); }), play, V.btn('Next →', () => { stop(); const n = geom().out ** 2; pos = (pos + 1) % n; draw(); })), svg, read);
+    function geom() { const I = IMGS[img], K = KERNELS[ker], N = I.length, k = K.length, P = pad === 'same' ? Math.floor((k - 1) / 2) + (k % 2 ? 0 : 0) : 0; const out = Math.floor((N + 2 * P - k) / S) + 1; return { I, K, N, k, P, out }; }
+    function val(I, r, c, N) { return r < 0 || c < 0 || r >= N || c >= N ? 0 : I[r][c]; }
+    function draw() {
+        V.clear(svg); const { I, K, N, k, P, out } = geom(), cs = Math.min(36, 250 / (N + 2 * P)), ox = 14, oy = 30;
+        const all = []; for (let r = 0; r < out; r++) for (let c = 0; c < out; c++) { let z = 0; for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) z += val(I, r * S - P + a, c * S - P + b, N) * K[a][b]; all.push(relu ? Math.max(0, z) : z); }
+        if (pos >= all.length) pos = 0;
+        const pr = Math.floor(pos / out), pc = pos % out;
+        V.text(svg, ox, 16, 'input' + (P ? ' (padded with zeros)' : ''), { size: 12, color: '#64748b', anchor: 'start' });
+        for (let r = -P; r < N + P; r++) for (let c = -P; c < N + P; c++) {
+            const inside = r >= 0 && c >= 0 && r < N && c < N, v = val(I, r, c, N), x = ox + (c + P) * cs, y = oy + (r + P) * cs;
+            const hit = r >= pr * S - P && r < pr * S - P + k && c >= pc * S - P && c < pc * S - P + k;
+            svg.append(V.s('rect', { x, y, width: cs - 2, height: cs - 2, rx: 3, fill: hit ? '#fde68a' : inside ? (v ? '#bfdbfe' : '#f8fafc') : '#f1f5f9', stroke: hit ? V.C.amber : '#e2e8f0', 'stroke-dasharray': inside ? null : '3 2' }));
+            V.text(svg, x + cs / 2 - 1, y + cs / 2, String(v), { size: 12, color: inside ? '#334155' : '#94a3b8' });
+            if (hit) { const a = r - (pr * S - P), b = c - (pc * S - P); V.text(svg, x + cs - 8, y + 8, 'x' + K[a][b], { size: 8.5, color: V.C.rose }); }
+        }
+        const kx = 300; V.text(svg, kx, 16, 'filter K', { size: 12, color: '#64748b', anchor: 'start' });
+        K.forEach((row, a) => row.forEach((v, b) => { svg.append(V.s('rect', { x: kx + b * 30, y: oy + a * 30, width: 28, height: 28, rx: 3, fill: '#fee2e2', stroke: '#fecaca' })); V.text(svg, kx + b * 30 + 14, oy + a * 30 + 14, String(v), { size: 12, color: V.C.rose }); }));
+        const fx = 430, fcs = Math.min(36, 190 / out); V.text(svg, fx, 16, `feature map ${out} x ${out}`, { size: 12, color: '#64748b', anchor: 'start' });
+        all.forEach((v, j) => { const r = Math.floor(j / out), c = j % out, x = fx + c * fcs, y = oy + r * fcs, done = j <= pos; svg.append(V.s('rect', { x, y, width: fcs - 2, height: fcs - 2, rx: 3, fill: j === pos ? '#fde68a' : done ? (v > 0 ? '#bbf7d0' : v < 0 ? '#fecdd3' : '#f1f5f9') : '#fff', stroke: '#e2e8f0' })); if (done) V.text(svg, x + fcs / 2 - 1, y + fcs / 2, String(v), { size: 11.5, weight: j === pos ? 700 : 400 }); });
+        const terms = []; let z = 0; for (let a = 0; a < k; a++) for (let b = 0; b < k; b++) { const v = val(I, pr * S - P + a, pc * S - P + b, N); z += v * K[a][b]; if (K[a][b]) terms.push(v + '·' + K[a][b]); }
+        read.innerHTML = `Output (${pr + 1}, ${pc + 1}): multiply the yellow patch by the filter element-wise and add - ${terms.join(' + ')} = <b>${z}</b>${relu ? ` → ReLU → <b>${Math.max(0, z)}</b>` : ''}. ` +
+            `Size: $\\lfloor (N + 2P - K)/S \\rfloor + 1 = \\lfloor (${N} + ${2 * P} - ${k})/${S} \\rfloor + 1 = ${out}$. The same ${k * k} weights (plus one bias) are reused at all ${out * out} positions.`;
+        renderMath(read);
+    }
+    draw();
+};
+
+// Max and average pooling on the slide's 4 x 4 map
+ML_VIS.l10_pool = function (root) {
+    const M = [[12, 20, 30, 0], [8, 12, 2, 0], [34, 70, 37, 4], [112, 100, 25, 12]];
+    let mode = 'max', S = 2, pos = 0;
+    const W = 600, H = 230, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    root.append(V.h('div', { class: 'vis-row' }, V.seg([['max', 'Max pooling'], ['avg', 'Average pooling']], mode, v => { mode = v; draw(); }), V.seg([['2', '2x2, stride 2'], ['1', '2x2, stride 1']], '2', v => { S = +v; pos = 0; draw(); }),
+        V.btn('Next window →', () => { pos++; draw(); }, 'primary')), svg, read);
+    function draw() {
+        V.clear(svg); const out = Math.floor((4 - 2) / S) + 1, n = out * out; pos %= n;
+        const pr = Math.floor(pos / out), pc = pos % out, cs = 44, ox = 30, oy = 20;
+        const res = []; for (let r = 0; r < out; r++) for (let c = 0; c < out; c++) { const w = [M[r * S][c * S], M[r * S][c * S + 1], M[r * S + 1][c * S], M[r * S + 1][c * S + 1]]; res.push({ w, v: mode === 'max' ? Math.max(...w) : V.mean(w) }); }
+        M.forEach((row, r) => row.forEach((v, c) => { const hit = r >= pr * S && r < pr * S + 2 && c >= pc * S && c < pc * S + 2; svg.append(V.s('rect', { x: ox + c * cs, y: oy + r * cs, width: cs - 3, height: cs - 3, rx: 4, fill: hit ? '#fde68a' : '#f8fafc', stroke: hit ? V.C.amber : '#e2e8f0' })); V.text(svg, ox + c * cs + cs / 2 - 1, oy + r * cs + cs / 2, String(v), { size: 13, weight: hit && mode === 'max' && v === res[pos].v ? 700 : 400 }); }));
+        V.arrow(svg, 220, 108, 290, 108, '#64748b', 1.8, V.rng(2));
+        const fx = 310, fcs = out === 2 ? 60 : 46;
+        res.forEach((o, j) => { const r = Math.floor(j / out), c = j % out; svg.append(V.s('rect', { x: fx + c * fcs, y: oy + r * fcs, width: fcs - 3, height: fcs - 3, rx: 4, fill: j === pos ? '#fde68a' : j < pos ? V.C.blueS : '#fff', stroke: '#e2e8f0' })); if (j <= pos) V.text(svg, fx + c * fcs + fcs / 2, oy + r * fcs + fcs / 2, V.fmt(o.v, 2), { size: 13, weight: 700 }); });
+        V.text(svg, fx + out * fcs / 2, oy + out * fcs + 18, `${out} x ${out} output`, { size: 12, color: '#64748b' });
+        const o = res[pos];
+        read.innerHTML = `Window {${o.w.join(', ')}}: ${mode === 'max' ? 'the largest value is <b>' + o.v + '</b>' : 'the mean is (' + o.w.join(' + ') + ')/4 = <b>' + V.fmt(o.v, 2) + '</b>'}. Pooling has no weights to learn, works on each channel separately (depth unchanged) and, with stride 2, halves height and width. ` +
+            (mode === 'max' ? 'Max keeps the strongest response; one big activation dominates.' : 'Average reflects every value in the window.');
+    }
+    draw();
+};
+
+// Softmax and cross-entropy
+ML_VIS.l10_softmax = function (root) {
+    const names = ['cat', 'dog', 'bird'];
+    let z = [2.0, 1.0, 0.1], truth = 0;
+    const W = 600, H = 230, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    const sls = names.map((n, k) => V.slider('logit ' + n, -3, 5, 0.1, z[k], v => { z[k] = v; draw(); }, v => Number(v).toFixed(1)));
+    const sel = V.h('select', { class: 'vis-input', onchange: e => { truth = +e.target.value; draw(); } }, ...names.map((n, k) => V.h('option', { value: k }, n)));
+    root.append(V.h('div', { class: 'vis-row' }, ...sls), V.h('div', { class: 'vis-row' }, V.h('label', {}, 'true class ', sel), V.btn('Slide 72 logits', () => { z = [2.0, 1.0, 0.1]; sls.forEach((s, k) => { s.input.value = z[k]; s.querySelector('output').textContent = z[k].toFixed(1); }); draw(); }),
+        V.btn('Notes example: 0, ln 2, ln 7', () => { z = [0, Math.log(2), Math.log(7)]; sls.forEach((s, k) => { s.input.value = z[k]; s.querySelector('output').textContent = z[k].toFixed(2); }); draw(); })), svg, read);
+    function draw() {
+        V.clear(svg); const e = z.map(Math.exp), S = e.reduce((a, b) => a + b, 0), p = e.map(v => v / S), best = p.indexOf(Math.max(...p));
+        names.forEach((n, k) => {
+            const y = 30 + k * 62;
+            V.text(svg, 70, y + 14, n, { size: 15, weight: 700, anchor: 'end', color: k === truth ? V.C.green : '#334155' });
+            V.text(svg, 130, y + 14, 'e^' + V.fmt(z[k], 2) + ' = ' + V.fmt(e[k], 2), { size: 12, color: '#64748b' });
+            svg.append(V.s('rect', { x: 200, y, width: 340, height: 28, fill: '#f1f5f9', rx: 5 }));
+            svg.append(V.s('rect', { x: 200, y, width: 340 * p[k], height: 28, fill: k === best ? V.C.blue : '#93c5fd', rx: 5 }));
+            V.text(svg, 548, y + 14, V.fmt(p[k] * 100, 1) + '%', { size: 13, weight: 700, anchor: 'start' });
+        });
+        const ce = -Math.log(p[truth]);
+        read.innerHTML = `$p_k = e^{z_k}/\\sum_j e^{z_j}$: the exponentials sum to ${V.fmt(S, 3)}, so the probabilities are ${p.map(v => V.fmt(v, 3)).join(', ')} (they sum to 1 and keep the order of the logits). Predicted class: <b>${names[best]}</b>. ` +
+            `Cross-entropy for true class ${names[truth]}: $-\\ln(${V.fmt(p[truth], 3)}) = ${V.fmt(ce, 3)}$ - ${ce < 0.5 ? 'small, because the true class already gets most of the probability.' : ce < 1.2 ? 'moderate: training will push the true class\'s logit up.' : 'large: the true class gets little probability, so training pushes its logit up hard.'}`;
+        renderMath(read);
+    }
+    draw();
+};
+
+// The MNIST CNN as 3D volumes, with shapes and parameter counts
+ML_VIS.l10_cnn3d = async function (root) {
+    const LAYERS = [
+        { name: 'Input', shape: [28, 28, 1], params: 0, note: '28 x 28 grayscale image' },
+        { name: 'Conv2D(16, 3)', shape: [26, 26, 16], params: (3 * 3 * 1 + 1) * 16, note: 'VALID: 28 - 3 + 1 = 26; 16 filters → 16 channels' },
+        { name: 'MaxPooling2D(2)', shape: [13, 13, 16], params: 0, note: 'stride 2 halves height and width; depth unchanged' },
+        { name: 'Conv2D(32, 3)', shape: [11, 11, 32], params: (3 * 3 * 16 + 1) * 32, note: '13 - 3 + 1 = 11; each filter spans all 16 input channels' },
+        { name: 'Flatten', shape: [3872], params: 0, note: '11 x 11 x 32 = 3,872 values, same numbers, new shape' },
+        { name: 'Dense(64)', shape: [64], params: (3872 + 1) * 64, note: 'every input connects to every unit' },
+        { name: 'Dense(10, softmax)', shape: [10], params: (64 + 1) * 10, note: 'ten logits → ten probabilities' },
+    ];
+    let sel = 1;
+    const read = V.h('p', { class: 'vis-readout' }), tbl = V.h('div', { class: 'vis-table-wrap' });
+    const pick = V.seg(LAYERS.map((l, k) => [String(k), l.name]), '1', v => { sel = +v; paint(); });
+    root.append(V.h('div', { class: 'vis-row' }, pick), read, tbl);
+    const total = LAYERS.reduce((a, l) => a + l.params, 0);
+    tbl.append(V.h('table', { class: 'vis-table' }, V.h('thead', {}, V.h('tr', {}, V.h('th', {}, 'Layer'), V.h('th', {}, 'Output shape'), V.h('th', {}, 'Trainable parameters'))),
+        V.h('tbody', {}, ...LAYERS.map(l => V.h('tr', {}, V.h('td', {}, l.name), V.h('td', {}, l.shape.join(' x ')), V.h('td', {}, l.params.toLocaleString('en-US')))), V.h('tr', {}, V.h('td', {}, V.h('b', {}, 'Total')), V.h('td', {}, ''), V.h('td', {}, V.h('b', {}, total.toLocaleString('en-US')))))));
+    const sc = await V.scene3d(root, { radius: 13, phi: 1.15, theta: 1.2, target: [0, 0, 0], aspect: 1.9, label: 'CNN layer volumes' });
+    const boxes = [];
+    function paint() {
+        const l = LAYERS[sel];
+        read.innerHTML = `<b>${l.name}</b>: output ${l.shape.join(' x ')}. ${l.note}. Parameters: ${l.params ? l.params.toLocaleString('en-US') : 'none (no learned weights)'}.` + (sel === 1 ? ' A conv layer has (K·K·C_in + 1)·C_out = (3·3·1 + 1)·16 = 160 parameters, whatever the image size.' : sel === 5 ? ' Most of the model\'s weights live here, in the dense layer after flattening.' : '');
+        boxes.forEach((b, k) => { b.material.opacity = k === sel ? 0.95 : 0.35; });
+        if (sc) sc.dirty();
+    }
+    if (!sc) { paint(); return; }
+    const { THREE, scene } = sc;
+    const cols = [0x94a3b8, 0x2563eb, 0x0891b2, 0x2563eb, 0xd97706, 0x7c3aed, 0x059669];
+    let x = -7;
+    LAYERS.forEach((l, k) => {
+        let w, h, d;
+        if (l.shape.length === 3) { h = w = l.shape[0] / 28 * 3.2; d = Math.max(0.15, Math.log2(l.shape[2] + 1) * 0.35); }
+        else { w = 0.35; h = Math.min(5, Math.log10(l.shape[0]) * 1.4); d = 0.35; }
+        const b = new THREE.Mesh(new THREE.BoxGeometry(d, h, w), new THREE.MeshLambertMaterial({ color: cols[k], transparent: true, opacity: 0.35 }));
+        x += d / 2 + 0.6; b.position.set(x, 0, 0); scene.add(b); boxes.push(b);
+        const e = new THREE.LineSegments(new THREE.EdgesGeometry(b.geometry), new THREE.LineBasicMaterial({ color: 0x1e293b, transparent: true, opacity: .35 })); e.position.copy(b.position); scene.add(e);
+        const lab = V.label3d(THREE, l.shape.join('x'), '#1e293b', .3); lab.position.set(x, h / 2 + 0.45 + (k % 2) * 0.4, 0); scene.add(lab);
+        x += d / 2 + 0.6;
+    });
+    paint();
+};
+// Lecture 11 - model building and evaluation widgets
+
+// Five-fold cross-validation, one round at a time (and what a leaky scaler looks like)
+ML_VIS.l11_kfold = function (root) {
+    const K = 5, scores = [0.70, 0.80, 0.75, 0.85, 0.80];
+    let leaky = false;
+    const W = 660, H = 270, svg = V.svg(W, H), host = V.h('div');
+    root.append(V.h('div', { class: 'vis-row' }, V.seg([[false, 'Pipeline refitted inside each fold'], [true, 'Leaky: scale all 200 rows first']], leaky, v => { leaky = v; st.go(st.index); })), svg, host);
+    const mean = scores.reduce((a, b) => a + b, 0) / K, sd = Math.sqrt(scores.reduce((a, b) => a + (b - mean) ** 2, 0) / K);
+    function draw(step) {
+        V.clear(svg); const rr = V.rng(5 + step), x0 = 20, fw = 92, y0 = 50;
+        V.text(svg, x0, 18, 'Development data: 200 rows in 5 folds of 40', { size: 13, anchor: 'start', color: '#334155', weight: 700 });
+        V.rrect(svg, 520, 34, 124, 52, '#94a3b8', '#f1f5f9', rr);
+        V.text(svg, 582, 52, 'Test set', { size: 13, weight: 700, color: '#475569' }); V.text(svg, 582, 72, 'locked until the end', { size: 11, color: '#64748b' });
+        const r = step >= 1 && step <= K ? step - 1 : -1;
+        for (let f = 0; f < K; f++) {
+            const isVal = f === r, x = x0 + f * (fw + 6);
+            V.rrect(svg, x, y0 - 16, fw, 52, isVal ? V.C.amber : r >= 0 ? V.C.blue : '#94a3b8', isVal ? V.C.amberS : r >= 0 ? V.C.blueS : '#f8fafc', rr);
+            V.text(svg, x + fw / 2, y0 + 2, 'Fold ' + (f + 1), { size: 13, weight: 700 });
+            V.text(svg, x + fw / 2, y0 + 20, r < 0 ? '40 rows' : isVal ? 'VALIDATE' : 'train', { size: 11, color: isVal ? V.C.amber : '#475569' });
+        }
+        if (r >= 0) {
+            const vx = x0 + r * (fw + 6) + fw / 2;
+            if (leaky) {
+                V.rrect(svg, x0, 104, 5 * fw + 24, 40, V.C.rose, V.C.roseS, rr);
+                V.text(svg, x0 + (5 * fw + 24) / 2, 124, 'scaler mean and σ were computed from all 200 rows - fold ' + (r + 1) + ' included', { size: 12, color: V.C.rose, weight: 700 });
+            } else {
+                V.rrect(svg, x0, 104, 5 * fw + 24, 40, V.C.green, V.C.greenS, rr);
+                V.text(svg, x0 + (5 * fw + 24) / 2, 124, 'fresh pipeline: fit scaler + model on the 160 training rows only', { size: 12, color: V.C.green, weight: 700 });
+            }
+            V.arrow(svg, vx, 148, vx, 176, '#64748b', 1.5, rr);
+            V.text(svg, vx, 190, 'score fold ' + (r + 1) + ': recall ' + scores[r].toFixed(2), { size: 13, weight: 700, color: V.C.amber });
+        }
+        // score bars collected so far
+        const done = step === 0 ? 0 : Math.min(K, step);
+        V.text(svg, 520, 108, 'Fold scores', { size: 12, color: '#64748b', anchor: 'start' });
+        for (let f = 0; f < K; f++) {
+            const y = 118 + f * 22, w = done > f ? (scores[f] - 0.5) / 0.5 * 90 : 0;
+            svg.append(V.s('rect', { x: 548, y, width: 90, height: 14, rx: 3, fill: '#f1f5f9' }));
+            if (w) svg.append(V.s('rect', { x: 548, y, width: w, height: 14, rx: 3, fill: f === r ? V.C.amber : V.C.blue }));
+            V.text(svg, 540, y + 8, String(f + 1), { size: 11, anchor: 'end', color: '#64748b' });
+            if (done > f) V.text(svg, 642, y + 8, scores[f].toFixed(2), { size: 10, anchor: 'end', color: '#fff', weight: 700 });
+        }
+        if (step === K + 1) {
+            V.text(svg, 270, 190, 'mean recall = 3.90 / 5 = ' + mean.toFixed(2) + '   (spread ±' + sd.toFixed(3) + ')', { size: 14, weight: 700, color: V.C.blue });
+            V.text(svg, 270, 222, 'Choose the candidate → refit on all 200 rows → evaluate ONCE on the test set', { size: 12, color: '#475569' });
+        }
+        if (step === 0) {
+            V.text(svg, 270, 150, 'Each round trains on 4 folds (160 rows) and validates on the 5th (40 rows).', { size: 13, color: '#475569' });
+            V.text(svg, 270, 176, 'Every row is used for validation exactly once.', { size: 13, color: '#475569' });
+        }
+        const txt = step === 0 ? 'Split off the test set first. Cross-validation only ever touches the 200 development rows.'
+            : step <= K ? `Round ${step}: fold ${step} is the validation fold. ` + (leaky ? '<b>Leak:</b> the scaler already saw these 40 rows when the full data was standardized, so the validation score is optimistic. The fix is to put the scaler <i>inside</i> the pipeline.' : 'The scaler and the model are fitted on the other four folds only; then the fitted pipeline transforms and scores the 40 validation rows.')
+                : `Average the five validation scores: $(0.70+0.80+0.75+0.85+0.80)/5 = ${mean.toFixed(2)}$. Keep the fold scores too - their spread shows how much the estimate depends on which rows were held out.`;
+        host.querySelector('.vis-readout').innerHTML = txt; renderMath(host.querySelector('.vis-readout'));
+    }
+    const titles = ['Hold out the test set', 'Round 1', 'Round 2', 'Round 3', 'Round 4', 'Round 5', 'Average the folds'];
+    const st = V.stepper(host, titles.map((title, k) => ({ title, text: '', draw: () => draw(k) })), { ms: 1900 });
+};
+
+// Confusion matrix: step through every metric and see its numerator and denominator
+ML_VIS.l11_confusion = function (root) {
+    const cnt = { TP: 30, FN: 10, FP: 5, TN: 55 };
+    const PRESETS = [['s44', 'Slide 44 fraud', [30, 10, 5, 55]], ['s65', 'Slide 65 practice', [40, 10, 20, 130]], ['all', 'Predict all legitimate', [0, 10, 0, 990]], ['B', 'Lower threshold B', [36, 4, 14, 46]]];
+    const M = [
+        { t: 'Read the four cells', q: 'Fraud is the positive class. Rows are what actually happened; columns are what the model predicted.' },
+        { t: 'Accuracy', q: 'What fraction of all cases was correct?', num: ['TP', 'TN'], den: ['TP', 'FN', 'FP', 'TN'], f: '(TP + TN) / N' },
+        { t: 'Precision', q: 'Of the cases we flagged, how many were really fraud? (read down the predicted-fraud column)', num: ['TP'], den: ['TP', 'FP'], f: 'TP / (TP + FP)', dir: 'col0' },
+        { t: 'Recall (sensitivity, TPR)', q: 'Of the actual fraud, how much did we catch? (read across the actual-fraud row)', num: ['TP'], den: ['TP', 'FN'], f: 'TP / (TP + FN)', dir: 'row0' },
+        { t: 'Specificity (TNR)', q: 'Of the actual legitimate cases, how many stayed legitimate? (the actual-legitimate row)', num: ['TN'], den: ['FP', 'TN'], f: 'TN / (TN + FP)', dir: 'row1' },
+        { t: 'Negative predictive value', q: 'Of the cases we cleared, how many were really legitimate? (the predicted-legitimate column)', num: ['TN'], den: ['FN', 'TN'], f: 'TN / (TN + FN)', dir: 'col1' },
+        { t: 'False-positive rate', q: 'Of the actual legitimate cases, how many did we wrongly flag? (same row as specificity)', num: ['FP'], den: ['FP', 'TN'], f: 'FP / (FP + TN) = 1 - specificity', dir: 'row1' },
+        { t: 'F1 score', q: 'How strong are precision and recall together? TN is not used at all.', num: ['TP', 'TP'], den: ['TP', 'FP', 'FN'], f: '2TP / (2TP + FP + FN)' },
+    ];
+    const pos = { TP: [0, 0], FN: [0, 1], FP: [1, 0], TN: [1, 1] };
+    const inputs = {};
+    const row = V.h('div', { class: 'vis-row' });
+    ['TP', 'FN', 'FP', 'TN'].forEach(k => {
+        const inp = V.h('input', { type: 'number', min: 0, max: 99999, value: cnt[k], class: 'vis-input', 'aria-label': k, style: { width: '76px' } });
+        inp.addEventListener('input', () => { cnt[k] = Math.max(0, Math.round(Number(inp.value) || 0)); st.go(st.index); });
+        inputs[k] = inp; row.append(V.h('label', { class: 'vis-slider' }, V.h('span', {}, k), inp));
+    });
+    const presetRow = V.h('div', { class: 'vis-row' }, V.seg(PRESETS.map(p => [p[0], p[1]]), 's44', id => {
+        const p = PRESETS.find(x => x[0] === id)[2];['TP', 'FN', 'FP', 'TN'].forEach((k, j) => { cnt[k] = p[j]; inputs[k].value = p[j]; }); st.go(st.index);
+    }));
+    const W = 560, H = 270, svg = V.svg(W, H), table = V.h('div', { class: 'vis-table-wrap' }), host = V.h('div');
+    root.append(presetRow, row, host);
+    const val = m => { const n = m.num.reduce((s, k) => s + cnt[k], 0), d = m.den.reduce((s, k) => s + cnt[k], 0) + (m.t === 'F1 score' ? cnt.TP : 0); return { n, d, v: d ? n / d : NaN }; };
+    function draw(step) {
+        const m = M[step]; V.clear(svg); const rr = V.rng(11);
+        const x0 = 170, y0 = 60, cw = 170, ch = 80;
+        V.text(svg, x0 + cw, 18, 'Predicted', { size: 14, weight: 700, color: '#334155' });
+        V.text(svg, x0 + cw / 2, 44, 'fraud (positive)', { size: 12, color: '#64748b' }); V.text(svg, x0 + cw * 1.5, 44, 'legitimate (negative)', { size: 12, color: '#64748b' });
+        V.text(svg, 20, y0 + ch, 'Actual', { size: 14, weight: 700, color: '#334155', anchor: 'start' });
+        V.text(svg, x0 - 10, y0 + ch / 2, 'fraud', { size: 12, color: '#64748b', anchor: 'end' }); V.text(svg, x0 - 10, y0 + ch * 1.5, 'legitimate', { size: 12, color: '#64748b', anchor: 'end' });
+        if (m.dir) {
+            const [kind, i] = [m.dir.slice(0, 3), Number(m.dir[3])];
+            const b = kind === 'row' ? { x: x0 - 6, y: y0 + i * ch - 6, width: cw * 2 + 12, height: ch + 12 } : { x: x0 + i * cw - 6, y: y0 - 6, width: cw + 12, height: ch * 2 + 12 };
+            svg.append(V.s('rect', Object.assign(b, { rx: 10, fill: 'none', stroke: V.C.amber, 'stroke-width': 3, 'stroke-dasharray': '7 5' })));
+        }
+        Object.entries(pos).forEach(([k, [r, c]]) => {
+            const inNum = m.num && m.num.includes(k), inDen = m.den && m.den.includes(k), used = !m.den || inDen;
+            const good = k === 'TP' || k === 'TN';
+            const fill = inNum ? (good ? '#bbf7d0' : '#fecdd3') : inDen ? '#fef9c3' : !m.den ? (good ? V.C.greenS : V.C.roseS) : '#f8fafc';
+            V.rrect(svg, x0 + c * cw + 4, y0 + r * ch + 4, cw - 8, ch - 8, used ? (good ? V.C.green : V.C.rose) : '#cbd5e1', fill, rr, inNum ? 2.6 : 1.6);
+            V.text(svg, x0 + c * cw + cw / 2, y0 + r * ch + ch / 2 - 10, k + ' = ' + cnt[k], { size: 20, weight: 700, color: used ? (good ? '#166534' : '#9f1239') : '#cbd5e1' });
+            const lab = { TP: 'fraud caught', FN: 'fraud missed', FP: 'false alarm', TN: 'correctly cleared' }[k];
+            V.text(svg, x0 + c * cw + cw / 2, y0 + r * ch + ch / 2 + 16, lab, { size: 12, color: used ? '#475569' : '#cbd5e1' });
+        });
+        V.text(svg, x0 + cw, 246, m.den ? 'green/red fill = numerator  ·  yellow = rest of the denominator  ·  grey = not used' : 'N = ' + (cnt.TP + cnt.FN + cnt.FP + cnt.TN) + ' cases', { size: 11, color: '#64748b' });
+        const sub = host.querySelector('.vis-readout');
+        if (!m.den) {
+            sub.innerHTML = `${m.q} <b>TP</b> = fraud flagged as fraud, <b>FN</b> = fraud we let through, <b>FP</b> = legitimate customer flagged, <b>TN</b> = legitimate customer cleared. Actual fraud = TP + FN = ${cnt.TP + cnt.FN}; alerts = TP + FP = ${cnt.TP + cnt.FP}.`;
+        } else {
+            const { n, d, v } = val(m);
+            sub.innerHTML = `<b>${m.q}</b><br>${m.t} = ${m.f} = ${m.t === 'F1 score' ? `2(${cnt.TP}) / (2(${cnt.TP}) + ${cnt.FP} + ${cnt.FN})` : ''}${m.t === 'F1 score' ? ' = ' : ''}${n} / ${d} = <b>${Number.isFinite(v) ? (100 * v).toFixed(2) + '%' : 'undefined'}</b>.` +
+                (!Number.isFinite(v) ? ' The denominator is zero - nothing falls in that row or column, so the ratio is undefined (some tools report 0 by convention).' : '') +
+                (m.t === 'Accuracy' && cnt.TP === 0 && cnt.FN > 0 ? ' <b>Accuracy paradox:</b> it looks excellent while not one fraud case was caught - check recall.' : '');
+        }
+        // scorecard
+        table.innerHTML = '<table class="vis-table"><tr><th>Metric</th><th>Formula</th><th>Value</th></tr>' + M.slice(1).map((mm, j) => { const { n, d, v } = val(mm); return `<tr${j + 1 === step ? ' class="vis-hl"' : ''}><td>${mm.t}</td><td>${mm.f}</td><td><b>${Number.isFinite(v) ? (100 * v).toFixed(2) + '%' : '-'}</b> <span class="vis-note">${n}/${d}</span></td></tr>`; }).join('') + '</table>';
+    }
+    const st = V.stepper(host, M.map((m, k) => ({ title: m.t, text: '', draw: () => draw(k) })), { ms: 2600 });
+    host.insertBefore(svg, host.querySelector('.vis-step-title'));
+    host.append(table);
+};
+
+// Threshold slider over two score distributions: confusion counts, ROC and PR move together
+ML_VIS.l11_threshold = function (root) {
+    let sep = 1.6, thr = 0.5, rare = false, pos = [], neg = [], curve = [], AUC = 0.5;
+    const W = 700, H = 270, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    const sig = z => 1 / (1 + Math.exp(-z));
+    function gen() {
+        const r = V.rng(21), np = rare ? 50 : 200, nn = rare ? 10000 : 200;
+        pos = Array.from({ length: np }, () => sig(sep / 2 + V.gauss(r))); neg = Array.from({ length: nn }, () => sig(-sep / 2 + V.gauss(r)));
+        curve = []; for (let k = 0; k <= 100; k++) { const t = k / 100, c = counts(t); curve.push({ t, tpr: c.TP / pos.length, fpr: c.FP / neg.length, prec: c.TP + c.FP ? c.TP / (c.TP + c.FP) : 1 }); }
+        AUC = auc();
+    }
+    root.append(V.h('div', { class: 'vis-row' }, V.slider('threshold (flag if score ≥)', 0.01, 0.99, 0.01, thr, v => { thr = v; draw(); }, v => Number(v).toFixed(2)),
+        V.slider('how well scores separate the classes', 0, 4, 0.1, sep, v => { sep = v; gen(); draw(); }, v => Number(v).toFixed(1))),
+        V.h('div', { class: 'vis-row' }, V.seg([[false, 'Balanced: 200 fraud, 200 legitimate'], [true, 'Rare: 50 fraud, 10,000 legitimate']], rare, v => { rare = v; gen(); draw(); })), svg, read);
+    const counts = t => { const TP = pos.filter(s => s >= t).length, FP = neg.filter(s => s >= t).length; return { TP, FP, FN: pos.length - TP, TN: neg.length - FP }; };
+    function auc() { // probability a random positive outranks a random negative
+        const all = pos.map(s => [s, 1]).concat(neg.map(s => [s, 0])).sort((a, b) => a[0] - b[0]);
+        let rank = 0, sum = 0; all.forEach(([, y], i) => { if (y) sum += i + 1; }); rank = sum - pos.length * (pos.length + 1) / 2; return rank / (pos.length * neg.length);
+    }
+    function draw() {
+        V.clear(svg);
+        // histogram (density per class)
+        const hx = 30, hy = 30, hw = 270, hh = 190, bins = 25;
+        const hist = arr => { const h = Array(bins).fill(0); arr.forEach(s => h[Math.min(bins - 1, Math.floor(s * bins))]++); return h.map(v => v / arr.length); };
+        const hp = hist(pos), hn = hist(neg), mx = Math.max(...hp, ...hn);
+        V.text(svg, hx + hw / 2, 14, 'score distributions (each class scaled to its own size)', { size: 11, color: '#64748b' });
+        svg.append(V.s('line', { x1: hx, y1: hy + hh, x2: hx + hw, y2: hy + hh, stroke: '#94a3b8' }));
+        for (let b = 0; b < bins; b++) {
+            const x = hx + b * hw / bins, w = hw / bins - 1;
+            svg.append(V.s('rect', { x, y: hy + hh - hn[b] / mx * hh, width: w, height: hn[b] / mx * hh, fill: '#64748b', opacity: 0.35 }));
+            svg.append(V.s('rect', { x, y: hy + hh - hp[b] / mx * hh, width: w, height: hp[b] / mx * hh, fill: V.C.rose, opacity: 0.45 }));
+        }
+        const tx = hx + thr * hw;
+        svg.append(V.s('rect', { x: tx, y: hy, width: hx + hw - tx, height: hh, fill: V.C.amber, opacity: 0.08 }));
+        svg.append(V.s('line', { x1: tx, y1: hy - 4, x2: tx, y2: hy + hh, stroke: V.C.amber, 'stroke-width': 2.5 }));
+        V.text(svg, tx + 4, hy + 6, 'flagged →', { size: 11, color: V.C.amber, anchor: 'start' });
+        V.text(svg, hx, hy + hh + 14, '0', { size: 10, color: '#94a3b8' }); V.text(svg, hx + hw, hy + hh + 14, '1', { size: 10, color: '#94a3b8' });
+        V.text(svg, hx + 60, hy + hh + 30, '■ legitimate', { size: 11, color: '#64748b' }); V.text(svg, hx + 180, hy + hh + 30, '■ fraud', { size: 11, color: V.C.rose });
+        // ROC and PR
+        const pts = curve;
+        const panel = (x0, title, xl, yl, P, cur, diag) => {
+            const w = 160, h = 160, y0 = 40;
+            V.text(svg, x0 + w / 2, 18, title, { size: 12, weight: 700, color: '#334155' });
+            svg.append(V.s('rect', { x: x0, y: y0, width: w, height: h, fill: '#f8fafc', stroke: '#cbd5e1' }));
+            if (diag) svg.append(V.s('line', { x1: x0, y1: y0 + h, x2: x0 + w, y2: y0, stroke: '#cbd5e1', 'stroke-dasharray': '4 4' }));
+            let d = ''; P.forEach((p, i) => { d += (i ? 'L' : 'M') + (x0 + p[0] * w) + ' ' + (y0 + h - p[1] * h); });
+            svg.append(V.s('path', { d, fill: 'none', stroke: V.C.blue, 'stroke-width': 2.2 }));
+            svg.append(V.s('circle', { cx: x0 + cur[0] * w, cy: y0 + h - cur[1] * h, r: 6, fill: V.C.amber, stroke: '#fff', 'stroke-width': 2 }));
+            V.text(svg, x0 + w / 2, y0 + h + 16, xl, { size: 11, color: '#64748b' });
+            const t = V.text(svg, x0 - 12, y0 + h / 2, yl, { size: 11, color: '#64748b' }); t.setAttribute('transform', `rotate(-90 ${x0 - 12} ${y0 + h / 2})`);
+        };
+        const c = counts(thr), tpr = c.TP / pos.length, fpr = c.FP / neg.length, prec = c.TP + c.FP ? c.TP / (c.TP + c.FP) : NaN;
+        const roc = pts.slice().reverse().map(p => [p.fpr, p.tpr]); roc.unshift([0, 0]); roc.push([1, 1]);
+        panel(345, 'ROC curve', 'FPR', 'TPR (recall)', roc, [fpr, tpr], true);
+        const pr = pts.filter(p => p.tpr > 0).map(p => [p.tpr, p.prec]).sort((a, b) => a[0] - b[0]);
+        panel(530, 'Precision-recall curve', 'recall', 'precision', pr, [tpr, Number.isFinite(prec) ? prec : 1], false);
+        const prev = pos.length / (pos.length + neg.length);
+        svg.append(V.s('line', { x1: 530, y1: 40 + 160 - prev * 160, x2: 690, y2: 40 + 160 - prev * 160, stroke: '#cbd5e1', 'stroke-dasharray': '4 4' }));
+        const A = AUC;
+        read.innerHTML = `At threshold <b>${thr.toFixed(2)}</b>: TP = ${c.TP}, FN = ${c.FN}, FP = ${c.FP}, TN = ${c.TN}. Recall (TPR) = ${c.TP}/${pos.length} = <b>${(100 * tpr).toFixed(1)}%</b>, FPR = ${c.FP}/${neg.length} = <b>${(100 * fpr).toFixed(1)}%</b>, precision = ${c.TP}/${c.TP + c.FP} = <b>${Number.isFinite(prec) ? (100 * prec).toFixed(1) + '%' : 'undefined'}</b>. ROC-AUC = <b>${A.toFixed(3)}</b> - it summarizes the ranking over every threshold, so moving the slider does not change it. ` +
+            (rare ? `With 10,000 legitimate cases, even an FPR of ${(100 * fpr).toFixed(1)}% is <b>${c.FP} false alarms</b> against ${c.TP} true alerts. The ROC curve barely notices; the PR curve (dashed line = prevalence ${(100 * prev).toFixed(1)}%) does.` : 'Lower the threshold: recall and FPR can only rise or stay the same; precision can move either way. Switch to the rare setting and watch precision collapse while the ROC curve hardly changes.');
+    }
+    gen(); draw();
+};
+
+// Build the lecture's ROC curve from five ranked scores, one case at a time
+ML_VIS.l11_roc = function (root) {
+    const cases = [[0.95, 1], [0.80, 0], [0.70, 1], [0.30, 0], [0.20, 1]];
+    const W = 330, H = 300, svg = V.svg(W, H), table = V.h('div', { class: 'vis-table-wrap' }), host = V.h('div');
+    const wrap = V.h('div', { class: 'vis-split' }, table, svg);
+    root.append(V.h('p', { class: 'vis-note' }, 'Click a label in the table to switch it between positive and negative.'), host);
+    function path() {
+        const P = cases.filter(c => c[1]).length, N = cases.length - P; let x = 0, y = 0; const pts = [[0, 0]];
+        cases.forEach(([, l]) => { if (l) y += 1 / Math.max(1, P); else x += 1 / Math.max(1, N); pts.push([x, y]); });
+        let area = 0; for (let i = 1; i < pts.length; i++) area += (pts[i][0] - pts[i - 1][0]) * pts[i][1];
+        let good = 0; cases.forEach(([s, l]) => { if (l) cases.forEach(([s2, l2]) => { if (!l2 && s > s2) good++; }); });
+        return { P, N, pts, area, good };
+    }
+    function draw(step) {
+        const { P, N, pts, area, good } = path(), fr = (a, b) => b ? (a === 0 ? '0' : a === b ? '1' : a + '/' + b) : '-';
+        let up = 0, right = 0; const lbl = [];
+        cases.forEach(([, l]) => { if (l) up++; else right++; lbl.push('(' + fr(right, N) + ', ' + fr(up, P) + ')'); });
+        table.innerHTML = '<table class="vis-table"><tr><th>Rank</th><th>Score</th><th>Actual</th><th>ROC point</th></tr>' + cases.map(([s, l], i) =>
+            `<tr${i + 1 === step ? ' class="vis-hl"' : i + 1 < step ? ' class="vis-hl-soft"' : ''}><td>${i + 1}</td><td>${s.toFixed(2)}</td><td><button type="button" class="vis-chip${l ? ' on' : ''}" data-i="${i}">${l ? 'Positive' : 'Negative'}</button></td><td>${i + 1 <= step ? lbl[i] : ''}</td></tr>`).join('') + '</table>';
+        table.querySelectorAll('button[data-i]').forEach(b => b.addEventListener('click', () => { const i = Number(b.dataset.i); cases[i][1] = 1 - cases[i][1]; st.go(st.index); }));
+        V.clear(svg);
+        const x0 = 50, y0 = 20, s = 240, X = v => x0 + v * s, Y = v => y0 + s - v * s;
+        svg.append(V.s('rect', { x: x0, y: y0, width: s, height: s, fill: '#f8fafc', stroke: '#cbd5e1' }));
+        for (let k = 1; k < 4; k++) { svg.append(V.s('line', { x1: X(k / 4), y1: y0, x2: X(k / 4), y2: y0 + s, stroke: '#eef2f7' })); svg.append(V.s('line', { x1: x0, y1: Y(k / 4), x2: x0 + s, y2: Y(k / 4), stroke: '#eef2f7' })); }
+        svg.append(V.s('line', { x1: X(0), y1: Y(0), x2: X(1), y2: Y(1), stroke: '#94a3b8', 'stroke-dasharray': '5 5' }));
+        const shown = pts.slice(0, Math.min(step, cases.length) + 1);
+        if (step > cases.length) {
+            for (let i = 1; i < pts.length; i++) if (pts[i][0] > pts[i - 1][0]) svg.append(V.s('rect', { x: X(pts[i - 1][0]), y: Y(pts[i][1]), width: X(pts[i][0]) - X(pts[i - 1][0]), height: Y(0) - Y(pts[i][1]), fill: V.C.cyan, opacity: 0.22 }));
+        }
+        let d = ''; shown.forEach((p, i) => { d += (i ? 'L' : 'M') + X(p[0]) + ' ' + Y(p[1]); });
+        svg.append(V.s('path', { d, fill: 'none', stroke: V.C.blue, 'stroke-width': 3 }));
+        shown.forEach((p, i) => svg.append(V.s('circle', { cx: X(p[0]), cy: Y(p[1]), r: i === shown.length - 1 ? 6 : 3.5, fill: i === shown.length - 1 ? V.C.amber : V.C.blue })));
+        V.text(svg, x0 + s / 2, y0 + s + 22, 'FPR (false alarms / actual negatives)', { size: 11, color: '#64748b' });
+        const t = V.text(svg, 18, y0 + s / 2, 'TPR (recall)', { size: 11, color: '#64748b' }); t.setAttribute('transform', `rotate(-90 18 ${y0 + s / 2})`);
+        const ro = host.querySelector('.vis-readout');
+        if (step === 0) ro.innerHTML = `Sort the cases by score, highest first, and start at $(0,0)$: with the threshold above every score nothing is flagged. There are ${P} positives and ${N} negatives, so each positive moves the curve <b>up</b> by ${fr(1, P)} and each negative moves it <b>right</b> by ${fr(1, N)}.`;
+        else if (step <= cases.length) { const [sc, l] = cases[step - 1]; ro.innerHTML = `Lower the cutoff to ${sc.toFixed(2)}: case ${step} is now flagged. It is actually <b>${l ? 'positive' : 'negative'}</b>, so ${l ? 'TPR rises by ' + fr(1, P) + ' (a true positive)' : 'FPR rises by ' + fr(1, N) + ' (a false positive)'}. New point: ${lbl[step - 1]}.`; }
+        else ro.innerHTML = `Only horizontal steps add area: AUC = <b>${area.toFixed(3)}</b>. Equivalently, AUC is the fraction of (positive, negative) pairs the model ranks correctly: ${good} of ${P * N} = ${(P * N ? good / (P * N) : 0).toFixed(3)}. ` + (Math.abs(area - 0.5) < 1e-9 ? 'The top case is positive, yet overall the ranking is no better than chance - a curve can have the area of the diagonal without lying on it.' : area > 0.99 ? 'Every positive outranks every negative: a perfect ranking.' : 'Try making case 2 positive and case 3 negative.');
+        renderMath(ro);
+    }
+    const titles = ['Sort and start at (0, 0)', 'Cutoff 0.95', 'Cutoff 0.80', 'Cutoff 0.70', 'Cutoff 0.30', 'Cutoff 0.20', 'Area under the curve'];
+    const st = V.stepper(host, titles.map((title, k) => ({ title, text: '', draw: () => draw(k) })), { ms: 2000 });
+    host.insertBefore(wrap, host.querySelector('.vis-step-title'));
+};
+
+// External cluster validation: homogeneity, completeness and V-measure from real entropies
+ML_VIS.l11_clusters = function (root) {
+    const COL = { A: V.C.blue, B: V.C.orange, C: V.C.green };
+    const SC = {
+        perfect: [['A', 'A', 'A', 'A'], ['B', 'B', 'B', 'B'], ['C', 'C', 'C', 'C']],
+        split: [['A', 'A'], ['A', 'A'], ['B', 'B', 'B', 'B'], ['C', 'C', 'C', 'C']],
+        one: [['A', 'A', 'A', 'A', 'B', 'B', 'B', 'B', 'C', 'C', 'C', 'C']],
+        mixed: [['A', 'A', 'A', 'B'], ['B', 'B', 'B', 'C'], ['C', 'C', 'C', 'A']],
+        single: 'AAAABBBBCCCC'.split('').map(c => [c]),
+    };
+    let cl = SC.perfect.map(c => c.slice()), ids = [0, 1, 2];
+    const W = 660, H = 320, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    root.append(V.h('div', { class: 'vis-row' }, V.seg([['perfect', 'Perfect'], ['split', 'Split class A'], ['one', 'Everything in one cluster'], ['mixed', 'Mixed'], ['single', 'One point per cluster']], 'perfect', k => { cl = SC[k].map(c => c.slice()); ids = cl.map((_, i) => i); draw(); }),
+        V.btn('Renumber the clusters', () => { ids = ids.map((_, i) => i).sort(() => Math.random() - 0.5); draw(); })), svg, read,
+        V.h('p', { class: 'vis-note' }, 'Colours are the reference classes; boxes are the clusters. Click a dot to move it to the next cluster.'));
+    const ent = ps => -ps.filter(p => p > 0).reduce((s, p) => s + p * Math.log(p), 0);
+    function scores() {
+        const N = cl.reduce((s, c) => s + c.length, 0), classes = ['A', 'B', 'C'];
+        const nc = classes.map(k => cl.reduce((s, c) => s + c.filter(x => x === k).length, 0)), nk = cl.map(c => c.length);
+        const HC = ent(nc.map(v => v / N)), HK = ent(nk.map(v => v / N));
+        let HCK = 0, HKC = 0;
+        cl.forEach((c, j) => classes.forEach((k, i) => { const n = c.filter(x => x === k).length; if (n) { HCK -= n / N * Math.log(n / nk[j]); HKC -= n / N * Math.log(n / nc[i]); } }));
+        const h = HC ? 1 - HCK / HC : 1, cpl = HK ? 1 - HKC / HK : 1, v = h + cpl ? 2 * h * cpl / (h + cpl) : 0;
+        return { h, c: cpl, v };
+    }
+    function draw() {
+        cl = cl.filter(c => c.length); while (ids.length > cl.length) ids.pop(); while (ids.length < cl.length) ids.push(ids.length);
+        V.clear(svg); const rr = V.rng(4), n = cl.length, gap = 10, bw = Math.min(150, (W - 20 - gap * (n - 1)) / n); let bottom = 100;
+        cl.forEach((c, j) => {
+            const x = 10 + j * (bw + gap), cols = Math.max(1, Math.floor((bw - 12) / 26)), rows = Math.ceil(c.length / cols), bh = Math.max(70, 40 + rows * 26); bottom = Math.max(bottom, 30 + bh);
+            V.rrect(svg, x, 30, bw, bh, '#94a3b8', '#f8fafc', rr);
+            V.text(svg, x + bw / 2, 16, (n > 8 ? '' : 'cluster ') + ids[j], { size: 12, color: '#475569', weight: 700 });
+            c.forEach((k, i) => {
+                const cx = x + 18 + (i % cols) * 26, cy = 56 + Math.floor(i / cols) * 26;
+                const dot = V.s('circle', { cx, cy, r: 10, fill: COL[k], stroke: '#fff', 'stroke-width': 2, style: 'cursor:pointer' });
+                dot.addEventListener('click', () => { c.splice(i, 1); const to = (j + 1) % (n + (n < 12 ? 1 : 0)); if (to >= cl.length) cl.push([]); cl[to].push(k); draw(); });
+                svg.append(dot); V.text(svg, cx, cy + 1, k, { size: 10, color: '#fff', weight: 700 });
+            });
+        });
+        const s = scores();
+        V.hbars(svg, [{ label: 'Homogeneity', value: s.h, color: V.C.blue, text: s.h.toFixed(3) }, { label: 'Completeness', value: s.c, color: V.C.orange, text: s.c.toFixed(3) }, { label: 'V-measure', value: s.v, color: V.C.cyan, text: s.v.toFixed(3) }], { max: 1, x0: 170, w: 380, rowH: 30, y0: bottom + 18, size: 13 });
+        svg.setAttribute('viewBox', `0 0 ${W} ${bottom + 112}`);
+        read.innerHTML = `Homogeneity <b>${s.h.toFixed(3)}</b>: is each cluster pure? Completeness <b>${s.c.toFixed(3)}</b>: does each class stay together? V-measure = 2HC/(H + C) = <b>${s.v.toFixed(3)}</b>. ` +
+            (s.h > 0.999 && s.c < 0.999 ? 'Every cluster is pure, but a class is spread over several clusters - homogeneity stays perfect while completeness drops.' : s.c > 0.999 && s.h < 0.999 ? 'Each class sits in one cluster, but clusters mix classes - completeness is perfect while homogeneity drops. One giant cluster is the extreme case.' : s.h > 0.999 && s.c > 0.999 ? 'Clusters and classes match one-to-one. Renumbering the clusters changes nothing: the scores compare membership, not ID numbers.' : 'Both suffer: clusters mix classes and classes are split.');
+    }
+    draw();
+};
+
+// Silhouette and CH: click a point to see a and b; compare k = 2...6
+ML_VIS.l11_silhouette = function (root) {
+    const r = V.rng(33), P = [];
+    [[90, 90], [250, 80], [170, 220]].forEach(([cx, cy]) => { for (let i = 0; i < 15; i++) P.push([cx + V.gauss(r) * 26, cy + V.gauss(r) * 26]); });
+    let k = 3, sel = 0;
+    const W = 680, H = 300, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    root.append(V.h('div', { class: 'vis-row' }, V.slider('number of clusters k', 2, 6, 1, k, v => { k = v; sel = Math.min(sel, P.length - 1); draw(); })), svg, read,
+        V.h('p', { class: 'vis-note' }, 'Click any point. Solid lines go to its own cluster (average = a); dashed lines go to the nearest other cluster (average = b).'));
+    const d = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+    function kmeans(K) {
+        let best = null;
+        for (let rep = 0; rep < 8; rep++) {
+            const rg = V.rng(100 + rep * 7 + K), C = [P[Math.floor(rg() * P.length)].slice()];
+            while (C.length < K) { const dd = P.map(p => Math.min(...C.map(c => d(p, c))) ** 2), tot = dd.reduce((a, b) => a + b, 0); let u = rg() * tot, i = 0; while (u > dd[i]) { u -= dd[i]; i++; } C.push(P[Math.min(i, P.length - 1)].slice()); }
+            let lab = [];
+            for (let it = 0; it < 30; it++) {
+                lab = P.map(p => { let b = 0; C.forEach((c, j) => { if (d(p, c) < d(p, C[b])) b = j; }); return b; });
+                C.forEach((c, j) => { const m = P.filter((_, i) => lab[i] === j); if (m.length) { c[0] = V.mean(m.map(p => p[0])); c[1] = V.mean(m.map(p => p[1])); } });
+            }
+            const inertia = P.reduce((s, p, i) => s + d(p, C[lab[i]]) ** 2, 0);
+            if (!best || inertia < best.inertia) best = { lab, C, inertia };
+        }
+        return best;
+    }
+    function evaluate(res, K) {
+        const { lab, C } = res, N = P.length;
+        const sil = P.map((p, i) => {
+            const own = P.filter((_, j) => j !== i && lab[j] === lab[i]);
+            if (!own.length) return { s: 0, a: 0, b: 0, nb: -1 };
+            const a = V.mean(own.map(q => d(p, q)));
+            let b = Infinity, nb = -1;
+            for (let c = 0; c < K; c++) if (c !== lab[i]) { const m = P.filter((_, j) => lab[j] === c); if (m.length) { const v = V.mean(m.map(q => d(p, q))); if (v < b) { b = v; nb = c; } } }
+            return { s: (b - a) / Math.max(a, b), a, b, nb };
+        });
+        const mu = [V.mean(P.map(p => p[0])), V.mean(P.map(p => p[1]))];
+        let B = 0, Wd = 0; C.forEach((c, j) => { const n = lab.filter(l => l === j).length; B += n * d(c, mu) ** 2; });
+        P.forEach((p, i) => { Wd += d(p, C[lab[i]]) ** 2; });
+        return { sil, S: V.mean(sil.map(x => x.s)), CH: (B / (K - 1)) / (Wd / (N - K)) };
+    }
+    const all = {}; for (let K = 2; K <= 6; K++) { const res = kmeans(K); all[K] = Object.assign(res, evaluate(res, K)); }
+    const COLS = [V.C.blue, V.C.orange, V.C.green, V.C.violet, V.C.rose, V.C.teal];
+    function draw() {
+        V.clear(svg); const res = all[k], { lab, sil } = res, p = P[sel], info = sil[sel];
+        svg.append(V.s('rect', { x: 10, y: 10, width: 340, height: 280, rx: 8, fill: '#f8fafc', stroke: '#e2e8f0' }));
+        P.forEach((q, i) => {
+            if (i === sel) return;
+            if (lab[i] === lab[sel]) svg.append(V.s('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: COLS[lab[sel]], 'stroke-width': 1, opacity: 0.5 }));
+            else if (lab[i] === info.nb) svg.append(V.s('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], stroke: COLS[info.nb], 'stroke-width': 1, opacity: 0.45, 'stroke-dasharray': '4 3' }));
+        });
+        P.forEach((q, i) => {
+            const c = V.s('circle', { cx: q[0], cy: q[1], r: i === sel ? 8 : 5.5, fill: COLS[lab[i]], stroke: i === sel ? '#0f172a' : '#fff', 'stroke-width': i === sel ? 2.5 : 1.5, style: 'cursor:pointer' });
+            c.addEventListener('click', () => { sel = i; draw(); }); svg.append(c);
+        });
+        // k comparison charts
+        const ks = [2, 3, 4, 5, 6], bx = 400, bw = 46;
+        const chart = (y0, title, vals, fmt, col) => {
+            const mx = Math.max(...vals);
+            V.text(svg, bx + 125, y0 - 8, title, { size: 12, weight: 700, color: '#334155' });
+            ks.forEach((K, j) => {
+                const h = Math.max(2, vals[j] / mx * 80), x = bx + j * (bw + 6);
+                svg.append(V.s('rect', { x, y: y0 + 90 - h, width: bw, height: h, rx: 4, fill: K === k ? col : '#cbd5e1' }));
+                V.text(svg, x + bw / 2, y0 + 90 - h - 8, fmt(vals[j]), { size: 10, color: '#475569' });
+                V.text(svg, x + bw / 2, y0 + 104, 'k=' + K, { size: 10, color: '#64748b' });
+            });
+        };
+        chart(28, 'mean silhouette (higher = better)', ks.map(K => all[K].S), v => v.toFixed(2), V.C.cyan);
+        chart(170, 'Calinski-Harabasz (higher = better)', ks.map(K => all[K].CH), v => v.toFixed(0), V.C.violet);
+        read.innerHTML = `Selected point: own cluster average distance $a = ${info.a.toFixed(1)}$, nearest other cluster average $b = ${info.b.toFixed(1)}$, so $s = (b-a)/\\max(a,b) = (${info.b.toFixed(1)} - ${info.a.toFixed(1)})/${Math.max(info.a, info.b).toFixed(1)} = ${info.s.toFixed(2)}$. ` +
+            (info.s < 0 ? '<b>Negative:</b> another cluster is closer on average - the point is probably misassigned. ' : info.s > 0.5 ? 'It sits comfortably inside its cluster. ' : 'It lies near a boundary. ') +
+            `For k = ${k}: mean silhouette <b>${res.S.toFixed(3)}</b> (${sil.filter(x => x.s < 0).length} negative points), CH = <b>${res.CH.toFixed(1)}</b>. Both peak at the k that gives compact, well-separated groups - a candidate to check for stability and meaning, not proof of "true" classes.`;
+        renderMath(read);
+    }
+    draw();
+};
+
+// Regression metrics from residuals: drag the predictions
+ML_VIS.l11_regression = function (root) {
+    const PRE = {
+        s80: { y: [100, 200, 300], p: [110, 190, 330], name: 'Slides 80 and 86' },
+        s33: { y: [100, 200, 300], p: [110, 190, 315], name: 'Slide 33' },
+        s83: { y: [2, 4, 6], p: [3, 4, 5], name: 'Slide 83' },
+        s88: { y: [10, 20, 30], p: [12, 18, 33], name: 'Slide 88' },
+    };
+    let y, p, lo, hi, base = true;
+    const W = 640, H = 360, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    function load(k) { y = PRE[k].y.slice(); p = PRE[k].p.slice(); const mn = Math.min(...y), mx = Math.max(...y), sp = mx - mn || 1; lo = mn - sp * 0.35; hi = mx + sp * 0.35; }
+    const cb = V.h('input', { type: 'checkbox', checked: 'checked' }); cb.addEventListener('change', () => { base = cb.checked; draw(); });
+    root.append(V.h('div', { class: 'vis-row' }, V.seg(Object.entries(PRE).map(([k, v]) => [k, v.name]), 's80', k => { load(k); draw(); })),
+        V.h('div', { class: 'vis-row' }, V.btn('Perfect predictions', () => { p = y.slice(); draw(); }), V.btn('Always predict the mean', () => { const m = V.mean(y); p = y.map(() => m); draw(); }), V.btn('One big miss', () => { p[p.length - 1] = y[y.length - 1] + (hi - lo) * 0.28; draw(); }),
+            V.btn('Set first actual to 0', () => { y[0] = 0; lo = Math.min(lo, -(hi - lo) * 0.1); draw(); }), V.h('label', {}, cb, ' show the mean baseline')), svg, read,
+        V.h('p', { class: 'vis-note' }, 'Drag the diamonds (predictions) up and down. Circles are the actual values.'));
+    const Y = v => 250 - (v - lo) / (hi - lo) * 220, inv = py => lo + (250 - py) / 220 * (hi - lo);
+    let drag = -1;
+    svg.addEventListener('pointermove', e => { if (drag < 0) return; const pt = V.svgPoint(svg, e), step = (hi - lo) > 40 ? 1 : 0.1; p[drag] = Math.round(Math.min(hi, Math.max(lo, inv(pt.y))) / step) * step; draw(); });
+    svg.addEventListener('pointerup', () => { drag = -1; }); svg.addEventListener('pointerleave', () => { drag = -1; });
+    function draw() {
+        V.clear(svg); const n = y.length, X = i => n === 1 ? 340 : 130 + i * (440 / (n - 1)), ybar = V.mean(y);
+        svg.append(V.s('line', { x1: 60, y1: 250, x2: 620, y2: 250, stroke: '#cbd5e1' }));
+        [lo, (lo + hi) / 2, hi].forEach(v => V.text(svg, 54, Y(v), V.fmt(v, 1), { size: 10, color: '#94a3b8', anchor: 'end' }));
+        if (base) {
+            svg.append(V.s('line', { x1: 70, y1: Y(ybar), x2: 620, y2: Y(ybar), stroke: '#94a3b8', 'stroke-dasharray': '6 5' }));
+            V.text(svg, 616, Y(ybar) - 10, 'mean ȳ = ' + V.fmt(ybar, 2), { size: 11, color: '#64748b', anchor: 'end' });
+        }
+        y.forEach((a, i) => {
+            const x = X(i), e = a - p[i];
+            if (base) svg.append(V.s('line', { x1: x - 14, y1: Y(a), x2: x - 14, y2: Y(ybar), stroke: '#94a3b8', 'stroke-width': 3, opacity: 0.6 }));
+            svg.append(V.s('line', { x1: x, y1: Y(a), x2: x, y2: Y(p[i]), stroke: e < 0 ? V.C.rose : V.C.green, 'stroke-width': 3 }));
+            svg.append(V.s('circle', { cx: x, cy: Y(a), r: 8, fill: V.C.ink }));
+            const dm = V.s('path', { d: `M${x} ${Y(p[i]) - 11} L${x + 11} ${Y(p[i])} L${x} ${Y(p[i]) + 11} L${x - 11} ${Y(p[i])} Z`, fill: V.C.cyan, stroke: '#fff', 'stroke-width': 2, style: 'cursor:ns-resize;touch-action:none' });
+            dm.addEventListener('pointerdown', ev => { drag = i; svg.setPointerCapture(ev.pointerId); ev.preventDefault(); }); svg.append(dm);
+            V.text(svg, x - 22, Y(a), 'y = ' + V.fmt(a, 2), { size: 11, anchor: 'end' });
+            V.text(svg, x + 18, Y(p[i]), 'ŷ = ' + V.fmt(p[i], 2), { size: 11, anchor: 'start', color: V.C.cyan });
+            V.text(svg, x, 268, 'e = ' + V.fmt(e, 2), { size: 12, weight: 700, color: e < 0 ? V.C.rose : V.C.green });
+        });
+        const e = y.map((a, i) => a - p[i]), sse = e.reduce((s, v) => s + v * v, 0), sst = y.reduce((s, v) => s + (v - ybar) ** 2, 0);
+        const mae = V.mean(e.map(Math.abs)), mse = sse / n, rmse = Math.sqrt(mse), r2 = sst ? 1 - sse / sst : NaN, zero = y.some(v => v === 0), mape = zero ? NaN : 100 * V.mean(e.map((v, i) => Math.abs(v / y[i])));
+        const mx = Math.max(sse, sst, 1e-9);
+        V.text(svg, 330, 296, 'squared error: model versus always predicting the mean', { size: 11, color: '#64748b' });
+        V.hbars(svg, [{ label: 'SSE (model)', value: sse, color: V.C.cyan, text: V.fmt(sse, 2) }, { label: 'SST (mean)', value: sst, color: '#94a3b8', text: V.fmt(sst, 2) }], { max: mx, x0: 200, w: 300, rowH: 26, y0: 302, size: 12 });
+        read.innerHTML = `Residuals $e = y - \\hat y$ = [${e.map(v => V.fmt(v, 2)).join(', ')}] (negative = over-prediction). ` +
+            `MAE = ${e.map(v => V.fmt(Math.abs(v), 2)).join(' + ')} over ${n} = <b>${V.fmt(mae, 3)}</b> (target units). MSE = SSE/n = ${V.fmt(sse, 2)}/${n} = <b>${V.fmt(mse, 3)}</b> (squared units). RMSE = √MSE = <b>${V.fmt(rmse, 3)}</b>. ` +
+            `MAPE = <b>${zero ? 'undefined - an actual value is 0, so |e/y| divides by zero' : V.fmt(mape, 2) + '%'}</b>. ` +
+            `$R^2 = 1 - \\text{SSE}/\\text{SST} = 1 - ${V.fmt(sse, 2)}/${V.fmt(sst, 2)} = $ <b>${Number.isFinite(r2) ? V.fmt(r2, 3) : 'undefined (constant target)'}</b>` + (Number.isFinite(r2) ? (r2 < 0 ? ' - negative: the model does worse than always predicting the mean.' : Math.abs(r2) < 1e-9 ? ' - exactly the mean baseline.' : r2 > 0.9999 ? ' - perfect.' : '.') : '') +
+            ` RMSE ≥ MAE always; the bigger the gap, the more the error is concentrated in a few large misses.`;
+        renderMath(read);
+    }
+    load('s80'); draw();
+};
+
+// Representation, evaluation, optimization: the MSE surface over every candidate line, and gradient descent on it
+ML_VIS.l11_stages3d = async function (root) {
+    const xs = [-2, -1, 0, 1, 2], ys = [1.2, 2.8, 5.1, 6.9, 9.0];
+    let b0 = -1, b1 = -3, lr = 0.15, path = [[b0, b1]], timer = null;
+    const mse = (a, b) => V.mean(xs.map((x, i) => (ys[i] - a - b * x) ** 2));
+    const BEST = [V.mean(ys), V.mean(xs.map((x, i) => x * ys[i])) / V.mean(xs.map(x => x * x))];
+    const svg = V.svg(300, 200), read = V.h('p', { class: 'vis-readout' });
+    const stop = () => { clearInterval(timer); timer = null; };
+    const stepGD = () => { const e = xs.map((x, i) => ys[i] - b0 - b1 * x); const g0 = -2 * V.mean(e), g1 = -2 * V.mean(e.map((v, i) => v * xs[i])); b0 -= lr * g0; b1 -= lr * g1; path.push([b0, b1]); update(); };
+    root.append(V.h('div', { class: 'vis-row' }, V.slider('learning rate', 0.02, 0.6, 0.01, lr, v => { lr = v; }, v => Number(v).toFixed(2)),
+        V.btn('One step', () => { stop(); stepGD(); }), V.btn('Run 25 steps', () => { stop(); let n = 0; timer = setInterval(() => { stepGD(); if (++n >= 25 || Math.abs(b0) > 40 || Math.abs(b1) > 40) stop(); }, 140); }),
+        V.btn('Reset', () => { stop(); b0 = -1; b1 = -3; path = [[b0, b1]]; update(); })), V.h('div', { class: 'vis-split' }, read, svg));
+    const sc = await V.scene3d(root, { radius: 11, phi: 1.0, theta: 0.9, target: [0, 0.9, 0], label: 'MSE surface over candidate lines', autoRotate: false });
+    // A0 range for β0 and β1
+    const R0 = [-2, 12], R1 = [-5, 9], S = 6, top = 2.6, mmax = Math.max(mse(R0[0], R1[0]), mse(R0[1], R1[1]), mse(R0[0], R1[1]), mse(R0[1], R1[0]));
+    const toX = a => ((a - R0[0]) / (R0[1] - R0[0]) - 0.5) * S, toZ = b => ((b - R1[0]) / (R1[1] - R1[0]) - 0.5) * S, toY = m => m / mmax * top;
+    let ball = null, line = null, THREE = null;
+    if (sc) {
+        THREE = sc.THREE; const { scene } = sc, seg = 40;
+        const geo = new THREE.PlaneGeometry(S, S, seg, seg); geo.rotateX(-Math.PI / 2);
+        const pos = geo.attributes.position, colors = [];
+        for (let i = 0; i < pos.count; i++) {
+            const a = R0[0] + (pos.getX(i) / S + 0.5) * (R0[1] - R0[0]), b = R1[0] + (pos.getZ(i) / S + 0.5) * (R1[1] - R1[0]), h = toY(mse(a, b));
+            pos.setY(i, h); const c = new THREE.Color().setHSL(0.55 - 0.55 * Math.sqrt(Math.min(1, h / top)), 0.7, 0.55); colors.push(c.r, c.g, c.b);
+        }
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3)); geo.computeVertexNormals();
+        scene.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity: 0.82 })));
+        scene.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x334155, wireframe: true, transparent: true, opacity: 0.12 })));
+        ball = new THREE.Mesh(new THREE.SphereGeometry(0.14, 20, 20), new THREE.MeshLambertMaterial({ color: 0xd97706 })); scene.add(ball);
+        const lab = (t, p, c) => { const l = V.label3d(THREE, t, c, 0.3); l.position.set(...p); scene.add(l); };
+        lab('β₀ (intercept)', [S / 2 + 0.6, 0, 0], '#475569'); lab('β₁ (slope)', [0, 0, S / 2 + 0.6], '#475569'); lab('MSE', [-S / 2, top * 1.1, -S / 2], '#0e7490');
+        const star = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), new THREE.MeshBasicMaterial({ color: 0x059669 })); star.position.set(toX(BEST[0]), toY(mse(...BEST)) + 0.02, toZ(BEST[1])); scene.add(star);
+    }
+    function update() {
+        const m = mse(b0, b1);
+        if (sc) {
+            const inside = b0 >= R0[0] && b0 <= R0[1] && b1 >= R1[0] && b1 <= R1[1];
+            ball.visible = inside; ball.position.set(toX(b0), toY(m) + 0.12, toZ(b1));
+            if (line) sc.scene.remove(line);
+            line = V.line3d(THREE, path.filter(([a, b]) => a >= R0[0] && a <= R0[1] && b >= R1[0] && b <= R1[1]).map(([a, b]) => [toX(a), toY(mse(a, b)) + 0.05, toZ(b)]), 0xd97706); sc.scene.add(line); sc.dirty();
+        }
+        V.clear(svg); const X = x => 40 + (x + 2.5) * 50, Yv = v => 180 - (v + 1) / 12 * 170;
+        svg.append(V.s('clipPath', { id: 'l11-st-clip' }, V.s('rect', { x: 0, y: 20, width: 300, height: 180 })));
+        const g = V.s('g', { 'clip-path': 'url(#l11-st-clip)' }); svg.append(g);
+        svg.append(V.s('line', { x1: 20, y1: Yv(0), x2: 295, y2: Yv(0), stroke: '#e2e8f0' }));
+        xs.forEach((x, i) => { g.append(V.s('line', { x1: X(x), y1: Yv(ys[i]), x2: X(x), y2: Yv(b0 + b1 * x), stroke: V.C.rose, 'stroke-width': 1.5 })); g.append(V.s('circle', { cx: X(x), cy: Yv(ys[i]), r: 4.5, fill: V.C.ink })); });
+        g.append(V.s('line', { x1: X(-2.5), y1: Yv(b0 + b1 * -2.5), x2: X(2.5), y2: Yv(b0 + b1 * 2.5), stroke: V.C.cyan, 'stroke-width': 2.5 }));
+        V.text(svg, 150, 12, 'current candidate line ŷ = β₀ + β₁x', { size: 11, color: '#64748b' });
+        const div = !Number.isFinite(m) || m > 1e4;
+        read.innerHTML = `<b>Representation:</b> straight lines $\\hat y=\\beta_0+\\beta_1x$ - every point on the floor of the 3D plot is one candidate line. <b>Evaluation:</b> the height is that line's MSE. <b>Optimization:</b> gradient descent steps downhill. ` +
+            `Step ${path.length - 1}: $\\beta_0=${V.fmt(b0, 3)}$, $\\beta_1=${V.fmt(b1, 3)}$, MSE = <b>${div ? 'diverging' : V.fmt(m, 3)}</b> (best possible ≈ ${V.fmt(mse(...BEST), 3)} at $\\beta_0=${V.fmt(BEST[0], 2)}$, $\\beta_1=${V.fmt(BEST[1], 2)}$, green dot). ` +
+            (div || lr > 0.5 ? 'This learning rate is too large: each step overshoots the valley and the error grows.' : lr < 0.05 ? 'A tiny learning rate is safe but slow.' : '');
+        renderMath(read);
+    }
+    update();
 };
 // Lecture 2 visuals
 ML_VIS.l2_impute = function (root) {
@@ -1605,7 +2330,61 @@ ML_VIS.l7_bayes = function (root) {
         read.innerHTML = `Score(C) = P(C) x Π P(xᵢ | C): Yes ${res[0].score.toFixed(5)}, No ${res[1].score.toFixed(5)} → predict <b>Buy = ${win}</b>. ` +
             `Normalizing (dividing by the sum, which plays the role of P(X)) gives the posteriors. ` +
             (res.some(r => r.score === 0) ? '<b>Zero-frequency problem:</b> one zero count wipes out the whole class - switch on Laplace smoothing.' : laplace ? 'Smoothing adds 1 to every count and K (the number of values) to every denominator, so nothing is exactly zero.' : 'For the default customer this reproduces the recount: Yes ≈ 0.00370, No ≈ 0.00703.');
+        if (walk) walk.go(walk.index);
     }
+
+    // Step-by-step walkthrough on the original ten-row table (follows the selects and the Laplace toggle above)
+    const COLS = [...F, 'Buy'], wHost = V.h('div', { class: 'nb-walk' }), wTable = V.h('div', { class: 'vis-table-wrap' });    root.append(V.h('h4', { class: 'nb-walk-head' }, 'Walk through it on the original table'), wHost);
+    function stats(cls) {
+        const sub = rows.filter(r => r[6] === cls), n = sub.length;
+        const terms = x.map((v, j) => { const k = sub.filter(r => r[j] === v).length; return laplace ? [k + 1, n + VALS[j].length, k] : [k, n, k]; });
+        return { n, terms, score: terms.reduce((s, [a, b]) => s * a / b, n / rows.length) };
+    }
+    function frac(a, b) { return a + '/' + b; }
+    function paint(step) {
+        // step 0: dataset, 1: priors, 2..7: feature j = step-2, 8: multiply, 9: normalize
+        const j = step >= 2 && step <= 7 ? step - 2 : -1;
+        let h = '<table class="vis-table nb-table"><tr><th>#</th>' + COLS.map((c, k) => `<th${k === j || (step === 1 && k === 6) ? ' class="nb-col"' : ''}>${c}</th>`).join('') + '</tr>';
+        rows.forEach((r, i) => {
+            const cls = r[6] === 'Yes' ? 'nb-yes' : 'nb-no';
+            h += `<tr><td>${i + 1}</td>` + r.map((v, k) => {
+                let c = '';
+                if (step === 1 && k === 6) c = cls;
+                else if (j >= 0 && k === j) c = v === x[j] ? cls + ' nb-match' : 'nb-dim';
+                else if (j >= 0 && k === 6) c = r[j] === x[j] ? cls : 'nb-dim';
+                else if (j >= 0 || step === 1) c = 'nb-dim';
+                return `<td${c ? ` class="${c}"` : ''}>${v}</td>`;
+            }).join('') + '</tr>';
+        });
+        h += '<tr class="nb-new"><td>New</td>' + x.map((v, k) => `<td${k === j ? ' class="nb-match"' : ''}>${v}</td>`).join('') + '<td>?</td></tr></table>';
+        wTable.innerHTML = h;
+        const Y = stats('Yes'), N = stats('No'), add = laplace ? ' (Laplace: +1 on top, +K below)' : '';
+        let t;
+        if (step === 0) t = `Ten past customers, each with six features and a known <b>Buy</b> label. The bottom row is the new customer we want to classify. Naive Bayes only needs <b>counts</b> from this table.`;
+        else if (step === 1) t = `<b>Priors.</b> Count the Buy column: <span class="nb-tag nb-yes">Yes = ${Y.n}</span> and <span class="nb-tag nb-no">No = ${N.n}</span>, so P(Yes) = ${Y.n}/10 and P(No) = ${N.n}/10. These are the class frequencies before looking at any feature.`;
+        else if (j >= 0) {
+            const [ya, yb, yk] = Y.terms[j], [na, nb, nk] = N.terms[j];
+            t = `<b>${F[j]} = ${x[j]}.</b> Look only at the highlighted cells. Among the ${Y.n} <span class="nb-tag nb-yes">Yes</span> rows, ${yk} have ${F[j]} = ${x[j]} → P(${x[j]} | Yes) = <b>${frac(ya, yb)}</b>. Among the ${N.n} <span class="nb-tag nb-no">No</span> rows, ${nk} do → P(${x[j]} | No) = <b>${frac(na, nb)}</b>${add}.` +
+                (ya === 0 || na === 0 ? ' <b>A zero count</b> - this one factor will make the whole class score 0.' : '') +
+                ' The "naive" step: each feature is counted on its own, ignoring the others.';
+        } else if (step === 8) {
+            const line = (S, c) => `${c}: ${S.n}/10 x ` + S.terms.map(([a, b]) => frac(a, b)).join(' x ') + ` = <b>${S.score.toFixed(5)}</b>`;
+            t = `<b>Multiply.</b> Score = prior x the six likelihoods.<br>${line(Y, 'Yes')}<br>${line(N, 'No')}`;
+        } else {
+            const tot = Y.score + N.score, py = tot ? Y.score / tot : 0.5, win = Y.score >= N.score ? 'Yes' : 'No';
+            const ys = Y.score.toFixed(5), ns = N.score.toFixed(5), ts = tot.toFixed(5);
+            t = `<b>Normalize and predict.</b><br>` +
+                `<b>1. What the scores are.</b> Bayes' theorem says P(Yes | X) = P(X | Yes) x P(Yes) / P(X). The score from the previous step is the top half, P(X | Yes) x P(Yes) = ${ys}; likewise P(X | No) x P(No) = ${ns}. The missing piece is the denominator P(X).<br>` +
+                `<b>2. Find P(X).</b> The new customer must be either a Yes or a No buyer, so P(X) = P(X | Yes) P(Yes) + P(X | No) P(No) - the two scores added: ${ys} + ${ns} = <b>${ts}</b>.` + (rows.some(r => x.every((v, k) => r[k] === v)) ? ' (We build P(X) from the per-feature counts rather than counting exact matches, which would be far too few to trust.)' : ' (We can\'t count P(X) straight from the table: no past customer matches all six values, so a direct count would give 0.)') + `<br>` +
+                `<b>3. Divide.</b> P(Yes | X) = ${ys} / ${ts} = <b>${(100 * py).toFixed(1)}%</b>, P(No | X) = ${ns} / ${ts} = <b>${(100 * (1 - py)).toFixed(1)}%</b>. They add to 100%, as they must.<br>` +
+                `<b>4. Predict.</b> The larger posterior wins → <b>Buy = ${win}</b>. P(X) is the same for both classes, so dividing by it can't change the winner - that's why many worked examples just compare the two scores and skip this step.`;
+        }
+        wHost.querySelector('.vis-readout').innerHTML = t;
+    }
+    const titles = ['The dataset', 'Count the priors'].concat(F.map(f => 'Likelihood: ' + f), ['Multiply the factors', 'Normalize and predict']);
+    let walk = null;
+    walk = V.stepper(wHost, titles.map((title, k) => ({ title, text: '', draw: () => paint(k) })), { ms: 2600 });
+    wHost.insertBefore(wTable, wHost.querySelector('.vis-step-title'));
     draw();
 };
 
@@ -1813,4 +2592,664 @@ ML_VIS.l7_loss3d = async function (root) {
             ` After 25 steps the loss is ${Number.isFinite(L(...end)) ? V.fmt(L(...end), 4) : '∞'}.`;
     }
     run();
+};
+// Lecture 8 - unsupervised learning widgets
+const L8_COLORS = ['#059669', '#2563eb', '#e11d48', '#d97706', '#7c3aed', '#0891b2', '#475569', '#c026d3'];
+
+// Shared toy data for the clustering widgets (coordinates 0..10)
+function l8Data(kind, seed) {
+    const r = V.rng(seed), pts = [];
+    const blob = (cx, cy, s, n) => { for (let i = 0; i < n; i++) pts.push([cx + V.gauss(r) * s, cy + V.gauss(r) * s]); };
+    if (kind === 'blobs') { blob(2.6, 2.8, 0.75, 22); blob(7.4, 3.2, 0.8, 22); blob(5, 7.6, 0.8, 22); }
+    else if (kind === 'uneven') { blob(3.4, 5, 1.7, 46); blob(8.2, 7.8, 0.35, 10); blob(8.3, 2.2, 0.35, 10); }
+    else {
+        for (let i = 0; i < 34; i++) { const a = Math.PI * i / 33; pts.push([3.2 + 2.6 * Math.cos(a) + V.gauss(r) * .18, 4.2 + 2.6 * Math.sin(a) + V.gauss(r) * .18]); }
+        for (let i = 0; i < 34; i++) { const a = Math.PI * i / 33; pts.push([5.8 - 2.6 * Math.cos(a) + V.gauss(r) * .18, 5.6 - 2.6 * Math.sin(a) + V.gauss(r) * .18]); }
+    }
+    return pts.map(([x, y]) => [Math.max(.2, Math.min(9.8, x)), Math.max(.2, Math.min(9.8, y))]);
+}
+function l8Kmeans(pts, cents, iters = 100) {
+    let lab = [];
+    for (let it = 0; it < iters; it++) {
+        const nl = pts.map(p => { let b = 0, bd = Infinity; cents.forEach((c, j) => { const d = (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2; if (d < bd) { bd = d; b = j; } }); return b; });
+        const same = nl.every((v, i) => v === lab[i]); lab = nl;
+        cents = cents.map((c, j) => { const m = pts.filter((_, i) => lab[i] === j); return m.length ? [V.mean(m.map(p => p[0])), V.mean(m.map(p => p[1]))] : c; });
+        if (same) break;
+    }
+    const inertia = pts.reduce((s, p, i) => s + (p[0] - cents[lab[i]][0]) ** 2 + (p[1] - cents[lab[i]][1]) ** 2, 0);
+    return { lab, cents, inertia };
+}
+
+// K-means step by step, with an elbow chart
+ML_VIS.l8_kmeans = function (root) {
+    let kind = 'blobs', K = 3, seed = 3, pts = l8Data(kind, 11), cents, lab, phase, iter, trail, timer = null, elbow = null;
+    const W = 760, H = 360, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    const sx = x => 30 + x / 10 * 330, sy = y => 340 - y / 10 * 320;
+    let esvg = null;
+    const stop = () => { if (timer) { clearInterval(timer); timer = null; runB.textContent = 'Run to convergence'; } };
+    const init = () => {
+        stop(); const r = V.rng(seed * 97 + K), idx = [];
+        while (idx.length < K) { const i = Math.floor(r() * pts.length); if (!idx.includes(i)) idx.push(i); }
+        cents = idx.map(i => pts[i].slice()); lab = pts.map(() => -1); phase = 'assign'; iter = 0; trail = cents.map(c => [c.slice()]); draw('Random start: K points picked as initial centroids. Press Step.');
+    };
+    const inertia = () => lab[0] < 0 ? NaN : pts.reduce((s, p, i) => s + (p[0] - cents[lab[i]][0]) ** 2 + (p[1] - cents[lab[i]][1]) ** 2, 0);
+    function step() {
+        if (phase === 'assign') {
+            const nl = pts.map(p => { let b = 0, bd = Infinity; cents.forEach((c, j) => { const d = (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2; if (d < bd) { bd = d; b = j; } }); return b; });
+            const changed = nl.filter((v, i) => v !== lab[i]).length; lab = nl; phase = 'update'; iter++;
+            if (!changed && iter > 1) { phase = 'done'; stop(); draw(`Converged after ${iter - 1} update rounds: no point changed cluster. Inertia = ${V.fmt(inertia(), 2)}.`); return; }
+            draw(`Assignment step ${iter}: every point joins its nearest centroid (${changed} point${changed === 1 ? '' : 's'} changed). Inertia = ${V.fmt(inertia(), 2)}.`);
+        } else if (phase === 'update') {
+            let moved = 0;
+            cents = cents.map((c, j) => { const m = pts.filter((_, i) => lab[i] === j); if (!m.length) return c; const n = [V.mean(m.map(p => p[0])), V.mean(m.map(p => p[1]))]; moved = Math.max(moved, Math.hypot(n[0] - c[0], n[1] - c[1])); return n; });
+            cents.forEach((c, j) => trail[j].push(c.slice())); phase = 'assign';
+            draw(`Update step ${iter}: each centroid moves to the mean of its points (largest move ${V.fmt(moved, 2)}). Inertia = ${V.fmt(inertia(), 2)}.`);
+        }
+    }
+    const runB = V.btn('Run to convergence', () => { if (timer) { stop(); return; } if (phase === 'done') init(); runB.textContent = 'Pause'; timer = setInterval(() => { if (phase === 'done') stop(); else step(); }, 650); }, 'primary');
+    const kSl = V.slider('K', 1, 6, 1, K, v => { K = v; init(); });
+    root.append(
+        V.h('div', { class: 'vis-row' }, V.seg([['blobs', 'Three blobs'], ['uneven', 'Uneven sizes'], ['moons', 'Curved shapes']], kind, v => { kind = v; pts = l8Data(kind, 11); elbow = null; init(); })),
+        V.h('div', { class: 'vis-row' }, kSl, V.btn('Step', () => { stop(); if (phase === 'done') return; step(); }), runB, V.btn('New random start', () => { seed++; init(); }), V.btn('Elbow chart', showElbow)),
+        svg, read);
+    function showElbow() {
+        elbow = [];
+        for (let k = 1; k <= 8; k++) {
+            let best = Infinity;
+            for (let s = 0; s < 10; s++) { const r = V.rng(s * 31 + k), idx = []; while (idx.length < k) { const i = Math.floor(r() * pts.length); if (!idx.includes(i)) idx.push(i); } best = Math.min(best, l8Kmeans(pts, idx.map(i => pts[i].slice())).inertia); }
+            elbow.push(best);
+        }
+        drawElbow();
+    }
+    function drawElbow() {
+        if (esvg) esvg.remove(); esvg = V.s('g', { transform: 'translate(555 0)' }); svg.append(esvg); const rr = V.rng(2);
+        V.text(esvg, 100, 16, 'Best inertia, 10 starts', { size: 12, color: '#64748b' });
+        if (!elbow) { V.text(esvg, 100, 180, 'Press "Elbow chart"', { size: 13, color: '#94a3b8' }); return; }
+        const mx = elbow[0], ex = k => 30 + (k - 1) / 7 * 155, ey = v => 320 - v / mx * 270;
+        V.rline(esvg, 30, 320, 190, 320, '#94a3b8', 1.2, rr); V.rline(esvg, 30, 320, 30, 40, '#94a3b8', 1.2, rr);
+        let d = ''; elbow.forEach((v, i) => { d += (i ? 'L' : 'M') + ex(i + 1) + ' ' + ey(v); });
+        esvg.append(V.s('path', { d, fill: 'none', stroke: V.C.green, 'stroke-width': 2.5 }));
+        elbow.forEach((v, i) => { esvg.append(V.s('circle', { cx: ex(i + 1), cy: ey(v), r: i + 1 === K ? 6 : 3.5, fill: i + 1 === K ? V.C.amber : V.C.green })); V.text(esvg, ex(i + 1), 336, String(i + 1), { size: 11, color: '#64748b' }); });
+        V.text(esvg, 110, 352, 'K', { size: 12, color: '#64748b' });
+    }
+    function draw(msg) {
+        V.clear(svg); const rr = V.rng(5);
+        V.rline(svg, 30, 340, 365, 340, '#94a3b8', 1.2, rr); V.rline(svg, 30, 340, 30, 15, '#94a3b8', 1.2, rr);
+        V.text(svg, 360, 354, 'feature 1 (scaled)', { size: 11, color: '#64748b', anchor: 'end' });
+        V.text(svg, 36, 12, 'feature 2 (scaled)', { size: 11, color: '#64748b', anchor: 'start' });
+        pts.forEach((p, i) => {
+            if (lab[i] >= 0 && phase !== 'assign') svg.append(V.s('line', { x1: sx(p[0]), y1: sy(p[1]), x2: sx(cents[lab[i]][0]), y2: sy(cents[lab[i]][1]), stroke: L8_COLORS[lab[i]], 'stroke-width': .6, opacity: .35 }));
+            svg.append(V.s('circle', { cx: sx(p[0]), cy: sy(p[1]), r: 4.5, fill: lab[i] >= 0 ? L8_COLORS[lab[i]] : '#cbd5e1', stroke: '#fff', 'stroke-width': 1 }));
+        });
+        trail.forEach((tr, j) => { if (tr.length > 1) svg.append(V.s('polyline', { points: tr.map(c => sx(c[0]) + ',' + sy(c[1])).join(' '), fill: 'none', stroke: L8_COLORS[j], 'stroke-width': 1.5, 'stroke-dasharray': '4 3' })); });
+        cents.forEach((c, j) => {
+            const x = sx(c[0]), y = sy(c[1]);
+            svg.append(V.s('path', { d: `M${x - 9} ${y - 9}L${x + 9} ${y + 9}M${x + 9} ${y - 9}L${x - 9} ${y + 9}`, stroke: '#0f172a', 'stroke-width': 6, 'stroke-linecap': 'round' }));
+            svg.append(V.s('path', { d: `M${x - 9} ${y - 9}L${x + 9} ${y + 9}M${x + 9} ${y - 9}L${x - 9} ${y + 9}`, stroke: L8_COLORS[j], 'stroke-width': 3.5, 'stroke-linecap': 'round' }));
+        });
+        V.text(svg, 465, 40, 'X = centroid', { size: 13, color: '#334155' });
+        V.text(svg, 465, 62, 'dashed = its path', { size: 13, color: '#334155' });
+        V.text(svg, 465, 110, 'Inertia', { size: 13, color: '#64748b' });
+        V.text(svg, 465, 136, Number.isFinite(inertia()) ? V.fmt(inertia(), 1) : '-', { size: 22, color: V.C.green, weight: 700 });
+        V.text(svg, 465, 160, 'sum of squared distances', { size: 11, color: '#64748b' });
+        V.text(svg, 465, 176, 'to own centroid', { size: 11, color: '#64748b' });
+        const note = kind === 'moons' ? ['K-means cuts curved shapes', 'with straight boundaries.'] : kind === 'uneven' ? ['A wide cluster steals points;', 'means sit between groups.'] : ['Compact, similar-sized', 'groups suit K-means.'];
+        V.text(svg, 465, 230, note[0], { size: 12, color: V.C.rose }); V.text(svg, 465, 248, note[1], { size: 12, color: V.C.rose });
+        read.innerHTML = msg;
+        drawElbow();
+    }
+    init();
+};
+
+// Hierarchical clustering: build a dendrogram and cut it
+ML_VIS.l8_dendro = function (root) {
+    const P = [[1.2, 1.5], [1.8, 1.1], [2.0, 2.2], [6.2, 1.6], [7.0, 1.2], [6.6, 2.4], [4.2, 6.6], [5.0, 7.4]];
+    const names = 'ABCDEFGH'.split('');
+    let link = 'single', merges, cut, maxH;
+    const W = 640, H = 340, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    function build() {
+        let cl = P.map((p, i) => ({ id: i, members: [i], h: 0 }));
+        merges = []; let next = P.length;
+        while (cl.length > 1) {
+            let best = null;
+            for (let i = 0; i < cl.length; i++) for (let j = i + 1; j < cl.length; j++) {
+                const A = cl[i].members, B = cl[j].members; let v;
+                if (link === 'single') v = Math.min(...A.flatMap(a => B.map(b => d(P[a], P[b]))));
+                else if (link === 'complete') v = Math.max(...A.flatMap(a => B.map(b => d(P[a], P[b]))));
+                else if (link === 'average') v = V.mean(A.flatMap(a => B.map(b => d(P[a], P[b]))));
+                else { const ca = [V.mean(A.map(a => P[a][0])), V.mean(A.map(a => P[a][1]))], cb = [V.mean(B.map(b => P[b][0])), V.mean(B.map(b => P[b][1]))]; v = Math.sqrt(2 * A.length * B.length / (A.length + B.length)) * d(ca, cb); }
+                if (!best || v < best.v) best = { i, j, v };
+            }
+            const a = cl[best.i], b = cl[best.j], n = { id: next++, members: a.members.concat(b.members), h: best.v, kids: [a, b] };
+            merges.push(n); cl = cl.filter((_, k) => k !== best.i && k !== best.j).concat([n]);
+        }
+        maxH = merges[merges.length - 1].h;
+        cut = maxH * 0.55; cutSl.input.max = (maxH * 1.08).toFixed(2); cutSl.input.value = cut.toFixed(2);
+        cutSl.querySelector('output').textContent = cut.toFixed(2);
+        draw();
+    }
+    const cutSl = V.slider('cut height', 0, 10, 0.01, 3, v => { cut = v; draw(); }, v => Number(v).toFixed(2));
+    root.append(V.h('div', { class: 'vis-row' }, V.seg([['single', 'Single'], ['complete', 'Complete'], ['average', 'Average'], ['ward', 'Ward']], link, v => { link = v; build(); }), cutSl), svg, read);
+    function draw() {
+        V.clear(svg); const rr = V.rng(8);
+        // groups under the cut
+        const root_ = merges[merges.length - 1], groups = [];
+        const walk = n => { if (n.h <= cut || !n.kids) groups.push(n.members); else n.kids.forEach(walk); };
+        walk(root_);
+        const gOf = i => groups.findIndex(g => g.includes(i));
+        // scatter (left)
+        const sx = x => 20 + x / 8 * 240, sy = y => 300 - y / 8 * 270;
+        V.rrect(svg, 10, 20, 260, 300, '#cbd5e1', null, rr, 1);
+        groups.forEach((g, k) => { if (g.length > 1) { const xs = g.map(i => sx(P[i][0])), ys = g.map(i => sy(P[i][1])); const cx = V.mean(xs), cy = V.mean(ys), rx = Math.max(...xs.map(x => Math.abs(x - cx))) + 18, ry = Math.max(...ys.map(y => Math.abs(y - cy))) + 18; svg.append(V.s('ellipse', { cx, cy, rx, ry, fill: L8_COLORS[k % 8], opacity: .12, stroke: L8_COLORS[k % 8], 'stroke-dasharray': '4 3' })); } });
+        P.forEach((p, i) => { svg.append(V.s('circle', { cx: sx(p[0]), cy: sy(p[1]), r: 7, fill: L8_COLORS[gOf(i) % 8] })); V.text(svg, sx(p[0]) + 13, sy(p[1]) - 9, names[i], { size: 13, weight: 700 }); });
+        // dendrogram (right)
+        const order = []; const leafs = n => { if (!n.kids) order.push(n.id); else n.kids.forEach(leafs); }; leafs(root_);
+        const lx = id => 320 + order.indexOf(id) * 40, hy = h => 300 - h / (maxH * 1.08) * 270;
+        const pos = {}; P.forEach((_, i) => { pos[i] = [lx(i), hy(0)]; });
+        V.rline(svg, 300, 300, 300, 22, '#94a3b8', 1.2, rr); V.text(svg, 296, 16, 'merge height', { size: 11, color: '#64748b', anchor: 'start' });
+        merges.forEach(n => {
+            const [a, b] = n.kids, pa = pos[a.id], pb = pos[b.id], y = hy(n.h), col = n.h <= cut ? L8_COLORS[gOf(n.members[0]) % 8] : '#475569';
+            svg.append(V.s('path', { d: `M${pa[0]} ${pa[1]}V${y}H${pb[0]}V${pb[1]}`, fill: 'none', stroke: col, 'stroke-width': 2.4 }));
+            pos[n.id] = [(pa[0] + pb[0]) / 2, y];
+        });
+        order.forEach(id => V.text(svg, lx(id), 316, names[id], { size: 13, weight: 700, color: L8_COLORS[gOf(id) % 8] }));
+        const cy = hy(cut);
+        svg.append(V.s('line', { x1: 305, y1: cy, x2: 630, y2: cy, stroke: V.C.rose, 'stroke-width': 2, 'stroke-dasharray': '6 4' }));
+        V.text(svg, 628, cy - 9, 'cut', { size: 12, color: V.C.rose, anchor: 'end' });
+        const crossings = groups.length;
+        read.innerHTML = `${link[0].toUpperCase() + link.slice(1)} linkage. Merge heights: ${merges.map(n => V.fmt(n.h, 2)).join(', ')}. The cut at ${cut.toFixed(2)} crosses <b>${crossings}</b> branch${crossings === 1 ? '' : 'es'}, giving ${crossings} cluster${crossings === 1 ? '' : 's'}: ${groups.map(g => '{' + g.map(i => names[i]).sort().join(', ') + '}').join(' ')}. Leaf order on the axis can change without changing the merges.`;
+    }
+    build();
+};
+
+// Association rules: count baskets, then support, confidence and lift; Apriori levels
+ML_VIS.l8_rules = function (root) {
+    const DATA = {
+        five: [['milk', 'bread'], ['butter'], ['beer', 'diaper'], ['milk', 'bread', 'butter'], ['bread']],
+        eight: [['apple', 'beer', 'rice', 'meat'], ['apple', 'beer', 'rice'], ['apple', 'beer'], ['apple', 'pear'], ['milk', 'beer', 'rice', 'meat'], ['milk', 'beer', 'rice'], ['milk', 'beer'], ['milk', 'pear']]
+    };
+    let ds = 'five', X = ['milk'], Y = 'bread', minSup = 0.4;
+    const box = V.h('div'), read = V.h('p', { class: 'vis-readout' }), apr = V.h('div'), aread = V.h('p', { class: 'vis-readout' });
+    const supSl = V.slider('minimum support', 0.1, 0.8, 0.05, minSup, v => { minSup = v; drawApriori(); }, v => Number(v).toFixed(2));
+    root.append(V.h('div', { class: 'vis-row' }, V.seg([['five', 'Five baskets (slides 41-45)'], ['eight', 'Eight baskets (slide 46)']], ds, v => { ds = v; X = ds === 'five' ? ['milk'] : ['apple']; Y = ds === 'five' ? 'bread' : 'beer'; draw(); drawApriori(); })),
+        box, read, V.h('h4', { class: 'vis-step-title' }, 'Apriori: grow only from frequent itemsets'), V.h('div', { class: 'vis-row' }, supSl), apr, aread);
+    const items = () => [...new Set(DATA[ds].flat())].sort();
+    const count = set => DATA[ds].filter(b => set.every(i => b.includes(i))).length;
+    function draw() {
+        V.clear(box);
+        const T = DATA[ds], N = T.length;
+        const xrow = V.h('div', { class: 'vis-row' }, V.h('b', {}, 'IF basket has'),
+            ...items().map(it => { const on = X.includes(it); return V.h('button', { type: 'button', class: 'vis-chip' + (on ? ' on' : ''), onclick: () => { if (it === Y) return; X = on ? X.filter(x => x !== it) : X.concat([it]); if (!X.length) X = [it]; draw(); } }, it); }));
+        const ysel = V.h('select', { class: 'vis-input', onchange: e => { Y = e.target.value; X = X.filter(x => x !== Y); if (!X.length) X = [items().find(i => i !== Y)]; draw(); } }, ...items().map(it => V.h('option', Object.assign({ value: it }, it === Y ? { selected: 'selected' } : {}), it)));
+        const yrow = V.h('div', { class: 'vis-row' }, V.h('b', {}, 'THEN it also has'), ysel, V.btn('Reverse the rule', () => { if (X.length !== 1) return; const t = X[0]; X = [Y]; Y = t; draw(); }));
+        const tb = V.h('tbody');
+        T.forEach((b, i) => {
+            const hasX = X.every(x => b.includes(x)), hasXY = hasX && b.includes(Y);
+            tb.append(V.h('tr', { class: hasXY ? 'vis-hl' : hasX ? 'vis-hl-soft' : '' }, V.h('td', {}, 'T' + (i + 1)), V.h('td', {}, '{' + b.join(', ') + '}'), V.h('td', {}, hasX ? 'yes' : ''), V.h('td', {}, hasXY ? 'yes' : '')));
+        });
+        box.append(xrow, yrow, V.h('div', { class: 'vis-table-wrap' }, V.h('table', { class: 'vis-table' }, V.h('thead', {}, V.h('tr', {}, V.h('th', {}, 'ID'), V.h('th', {}, 'Items'), V.h('th', {}, 'has X'), V.h('th', {}, 'has X and Y'))), tb)));
+        const nX = count(X), nY = count([Y]), nXY = count(X.concat([Y]));
+        const sXY = nXY / N, sX = nX / N, sY = nY / N, conf = nX ? nXY / nX : NaN, lift = nX && nY ? conf / sY : NaN;
+        const lhs = '{' + X.join(', ') + '}';
+        const verdict = !Number.isFinite(lift) ? 'undefined (the antecedent never occurs)' : lift > 1.0001 ? 'above 1: Y is more common in X baskets than overall' : lift < 0.9999 ? 'below 1: Y is less common in X baskets than overall' : 'exactly 1: X baskets contain Y at the base rate - no association';
+        read.innerHTML = `${lhs} → {${Y}}: N = ${N}, n(X) = ${nX}, n(Y) = ${nY}, n(X ∪ Y) = ${nXY}.<br>` +
+            `Support = ${nXY}/${N} = <b>${V.fmt(sXY, 3)}</b> · Confidence = ${nXY}/${nX} = <b>${V.fmt(conf, 3)}</b> · Lift = ${V.fmt(conf, 3)} / ${V.fmt(sY, 3)} = <b>${V.fmt(lift, 3)}</b> - ${verdict}.` +
+            (nXY === 1 ? ' <b>Only one joint basket</b> supports this rule, so treat any large lift as fragile.' : '');
+    }
+    function drawApriori() {
+        V.clear(apr);
+        const N = DATA[ds].length, its = items(), levels = [];
+        let frequent = its.map(i => [i]).filter(s => count(s) / N >= minSup - 1e-9);
+        const L1 = its.map(i => [i]); levels.push({ cand: L1, freq: frequent, pruned: 0 });
+        let k = 2;
+        while (frequent.length && k <= 4) {
+            const cands = [], keys = new Set();
+            let pruned = 0;
+            for (let a = 0; a < frequent.length; a++) for (let b = a + 1; b < frequent.length; b++) {
+                const u = [...new Set(frequent[a].concat(frequent[b]))].sort();
+                if (u.length !== k || keys.has(u.join())) continue;
+                keys.add(u.join());
+                const subsOk = u.every((_, i) => frequent.some(f => f.join() === u.filter((__, j) => j !== i).join()));
+                if (subsOk) cands.push(u); else pruned++;
+            }
+            const fk = cands.filter(s => count(s) / N >= minSup - 1e-9);
+            levels.push({ cand: cands, freq: fk, pruned });
+            frequent = fk; k++;
+        }
+        levels.forEach((lv, i) => {
+            if (!lv.cand.length && !lv.pruned) return;
+            apr.append(V.h('div', { class: 'vis-row' }, V.h('b', {}, `${i + 1}-itemsets`),
+                ...lv.cand.map(s => { const f = lv.freq.some(x => x.join() === s.join()); return V.h('span', { class: 'vis-chip ' + (f ? 'both' : 'off'), title: `support ${count(s)}/${N}` }, `{${s.join(', ')}} ${count(s)}/${N}`); }),
+                lv.pruned ? V.h('span', { class: 'vis-note' }, `${lv.pruned} candidate${lv.pruned === 1 ? '' : 's'} pruned without counting (an infrequent subset)`) : null));
+        });
+        aread.innerHTML = `Green = frequent (support ≥ ${minSup.toFixed(2)}), grey = counted but infrequent. Apriori builds k-itemsets only from frequent (k-1)-itemsets, because a superset can never be more frequent than any of its subsets. FP-Growth reaches the same frequent itemsets from a compressed tree, without generating candidates.`;
+    }
+    draw(); drawApriori();
+};
+
+// PCA in 2D: rotate a candidate axis and watch the captured variance
+ML_VIS.l8_pca = function (root) {
+    let mode = 'scaled', theta = 0, cancel = null;
+    const r = V.rng(21), base = [];
+    for (let i = 0; i < 60; i++) { const a = V.gauss(r) * 1.9, b = V.gauss(r) * 0.6; base.push([a * Math.cos(0.6) - b * Math.sin(0.6), a * Math.sin(0.6) + b * Math.cos(0.6)]); }
+    const W = 560, H = 360, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    const thSl = V.slider('candidate axis angle', 0, 179, 1, 0, v => { theta = v * Math.PI / 180; draw(); }, v => v + '°');
+    const data = () => { const d = base.map(p => mode === 'scaled' ? p : [p[0] * 3.2, p[1] * 0.6]); const mx = V.mean(d.map(p => p[0])), my = V.mean(d.map(p => p[1])); return d.map(p => [p[0] - mx, p[1] - my]); };
+    function pc1(d) { const sxx = V.mean(d.map(p => p[0] * p[0])), syy = V.mean(d.map(p => p[1] * p[1])), sxy = V.mean(d.map(p => p[0] * p[1])); return 0.5 * Math.atan2(2 * sxy, sxx - syy); }
+    const snap = V.btn('Snap to PC1', () => {
+        const target = ((pc1(data()) % Math.PI) + Math.PI) % Math.PI, start = theta;
+        if (cancel) cancel();
+        cancel = V.tween(900, k => { theta = start + (target - start) * k; thSl.input.value = Math.round(theta * 180 / Math.PI); thSl.querySelector('output').textContent = Math.round(theta * 180 / Math.PI) + '°'; draw(); });
+    }, 'primary');
+    root.append(V.h('div', { class: 'vis-row' }, V.seg([['scaled', 'Comparable units'], ['raw', 'x in large units']], mode, v => { mode = v; draw(); }), thSl, snap), svg, read);
+    function draw() {
+        V.clear(svg); const rr = V.rng(4), d = data();
+        const S = mode === 'scaled' ? 48 : 30, cx = 210, cy = 180, X = x => cx + x * S, Y = y => cy - y * S;
+        V.rline(svg, 20, cy, 400, cy, '#cbd5e1', 1, rr); V.rline(svg, cx, 20, cx, 340, '#cbd5e1', 1, rr);
+        const u = [Math.cos(theta), Math.sin(theta)];
+        const proj = d.map(p => p[0] * u[0] + p[1] * u[1]);
+        d.forEach((p, i) => { const q = [proj[i] * u[0], proj[i] * u[1]]; svg.append(V.s('line', { x1: X(p[0]), y1: Y(p[1]), x2: X(q[0]), y2: Y(q[1]), stroke: V.C.amber, 'stroke-width': .8, opacity: .55 })); });
+        svg.append(V.s('line', { x1: X(-u[0] * 9), y1: Y(-u[1] * 9), x2: X(u[0] * 9), y2: Y(u[1] * 9), stroke: V.C.green, 'stroke-width': 3 }));
+        d.forEach(p => svg.append(V.s('circle', { cx: X(p[0]), cy: Y(p[1]), r: 4, fill: V.C.blue, opacity: .8 })));
+        proj.forEach(t => svg.append(V.s('circle', { cx: X(t * u[0]), cy: Y(t * u[1]), r: 2.6, fill: V.C.green })));
+        const tot = V.mean(d.map(p => p[0] * p[0] + p[1] * p[1])), va = V.mean(proj.map(t => t * t)), share = va / tot;
+        const ang = pc1(d), best = V.mean(d.map(p => (p[0] * Math.cos(ang) + p[1] * Math.sin(ang)) ** 2)) / tot;
+        // bars
+        const bx = 430; V.text(svg, 490, 30, 'variance along the axis', { size: 12, color: '#64748b' });
+        svg.append(V.s('rect', { x: bx, y: 50, width: 40, height: 260, fill: '#f1f5f9', rx: 4 }));
+        svg.append(V.s('rect', { x: bx, y: 310 - 260 * share, width: 40, height: 260 * share, fill: V.C.green, rx: 4 }));
+        svg.append(V.s('rect', { x: bx + 60, y: 50, width: 40, height: 260, fill: '#f1f5f9', rx: 4 }));
+        svg.append(V.s('rect', { x: bx + 60, y: 310 - 260 * best, width: 40, height: 260 * best, fill: '#94a3b8', rx: 4 }));
+        V.text(svg, bx + 20, 326, 'your axis', { size: 11 }); V.text(svg, bx + 80, 326, 'PC1', { size: 11 });
+        V.text(svg, bx + 20, 300 - 260 * share, Math.round(share * 100) + '%', { size: 13, weight: 700, color: V.C.green });
+        V.text(svg, bx + 80, 300 - 260 * best, Math.round(best * 100) + '%', { size: 13, weight: 700, color: '#475569' });
+        read.innerHTML = `Projecting the centred points onto the green axis keeps <b>${Math.round(share * 100)}%</b> of the total variance. PC1 is the direction that keeps the most (${Math.round(best * 100)}%); PC2 is perpendicular to it and keeps the remaining ${Math.round((1 - best) * 100)}%.` +
+            (mode === 'raw' ? ' With x measured in large units, PC1 swings towards the x-axis simply because x has the bigger numbers - scale first when the units are not comparable.' : '');
+    }
+    draw();
+};
+
+// Small symmetric 3x3 eigen solver (Jacobi)
+function l8Eig3(A) {
+    let a = A.map(r => r.slice()), v = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    for (let sweep = 0; sweep < 30; sweep++) {
+        for (const [p, q] of [[0, 1], [0, 2], [1, 2]]) {
+            if (Math.abs(a[p][q]) < 1e-12) continue;
+            const th = 0.5 * Math.atan2(2 * a[p][q], a[q][q] - a[p][p]), c = Math.cos(th), s = Math.sin(th);
+            for (let k = 0; k < 3; k++) { const akp = a[k][p], akq = a[k][q]; a[k][p] = c * akp - s * akq; a[k][q] = s * akp + c * akq; }
+            for (let k = 0; k < 3; k++) { const apk = a[p][k], aqk = a[q][k]; a[p][k] = c * apk - s * aqk; a[q][k] = s * apk + c * aqk; }
+            for (let k = 0; k < 3; k++) { const vkp = v[k][p], vkq = v[k][q]; v[k][p] = c * vkp - s * vkq; v[k][q] = s * vkp + c * vkq; }
+        }
+    }
+    return [0, 1, 2].map(i => ({ val: a[i][i], vec: [v[0][i], v[1][i], v[2][i]] })).sort((x, y) => y.val - x.val);
+}
+
+// PCA in 3D: a tilted pancake, its principal axes, and the projection onto PC1-PC2
+ML_VIS.l8_pca3d = async function (root) {
+    const r = V.rng(33), pts = [];
+    const R = (p) => { const [x, y, z] = p, a = 0.5, b = 0.35; const y1 = y * Math.cos(a) - z * Math.sin(a), z1 = y * Math.sin(a) + z * Math.cos(a); return [x * Math.cos(b) - z1 * Math.sin(b), y1, x * Math.sin(b) + z1 * Math.cos(b)]; };
+    for (let i = 0; i < 160; i++) pts.push(R([V.gauss(r) * 1.25, V.gauss(r) * 0.18, V.gauss(r) * 0.7]));
+    const m = [0, 1, 2].map(k => V.mean(pts.map(p => p[k]))), c = pts.map(p => p.map((v, k) => v - m[k]));
+    const C = [0, 1, 2].map(i => [0, 1, 2].map(j => V.mean(c.map(p => p[i] * p[j]))));
+    const eig = l8Eig3(C), tot = eig.reduce((s, e) => s + e.val, 0);
+    const read = V.h('p', { class: 'vis-readout' });
+    let flat = false, cancel = null;
+    const btn = V.btn('Project onto the PC1-PC2 plane', () => toggle(), 'primary');
+    root.append(V.h('div', { class: 'vis-row' }, btn), read);
+    read.innerHTML = `Three measured features, but the cloud is almost flat. Explained variance: PC1 <b>${Math.round(eig[0].val / tot * 100)}%</b>, PC2 <b>${Math.round(eig[1].val / tot * 100)}%</b>, PC3 <b>${Math.round(eig[2].val / tot * 100)}%</b>. Keeping two components keeps ${Math.round((eig[0].val + eig[1].val) / tot * 100)}% and drops the thin direction.`;
+    const sc = await V.scene3d(root, { radius: 6.5, phi: 1.1, theta: 0.6, label: 'Three-dimensional PCA' });
+    if (!sc) return;
+    const { THREE, scene } = sc;
+    V.axes3d(THREE, scene, ['x₁', 'x₂', 'x₃'], 2.4);
+    const geo = new THREE.SphereGeometry(0.045, 8, 6), mat = new THREE.MeshLambertMaterial({ color: 0x2563eb });
+    const meshes = c.map(p => { const s = new THREE.Mesh(geo, mat); s.position.set(...p); scene.add(s); return s; });
+    const cols = [0x059669, 0xd97706, 0xe11d48];
+    eig.forEach((e, i) => { const L = 2.2 * Math.sqrt(e.val / eig[0].val) + .25, v = e.vec; scene.add(V.line3d(THREE, [[-v[0] * L, -v[1] * L, -v[2] * L], [v[0] * L, v[1] * L, v[2] * L]], cols[i])); const s = V.label3d(THREE, 'PC' + (i + 1), ['#059669', '#d97706', '#e11d48'][i], .3); s.position.set(v[0] * (L + .3), v[1] * (L + .3), v[2] * (L + .3)); scene.add(s); });
+    const u1 = eig[0].vec, u2 = eig[1].vec, n3 = [u1[1] * u2[2] - u1[2] * u2[1], u1[2] * u2[0] - u1[0] * u2[2], u1[0] * u2[1] - u1[1] * u2[0]];
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(5.5, 3.4), new THREE.MeshBasicMaterial({ color: 0x059669, transparent: true, opacity: .12, side: THREE.DoubleSide, depthWrite: false }));
+    const basis = new THREE.Matrix4().makeBasis(new THREE.Vector3(...u1), new THREE.Vector3(...u2), new THREE.Vector3(...n3));
+    plane.quaternion.setFromRotationMatrix(basis); scene.add(plane);
+    const dots = c.map(p => p[0] * n3[0] + p[1] * n3[1] + p[2] * n3[2]);
+    function toggle() {
+        flat = !flat; btn.textContent = flat ? 'Restore the third dimension' : 'Project onto the PC1-PC2 plane';
+        if (cancel) cancel();
+        const from = meshes.map(s => s.position.toArray());
+        cancel = V.tween(1200, k => { meshes.forEach((s, i) => { const t = flat ? 1 : 0, tgt = c[i].map((v, j) => v - t * dots[i] * n3[j]); s.position.set(...from[i].map((v, j) => v + (tgt[j] - v) * k)); }); sc.dirty(); });
+    }
+};
+
+// A curved manifold: straight-line distance versus distance along the surface
+ML_VIS.l8_manifold3d = async function (root) {
+    const N = 26, M = 7, pts = [];
+    const roll = (t, h) => [0.17 * t * Math.cos(t), 0.17 * t * Math.sin(t), h * 1.3];
+    const flatP = (t, h) => [(t - 3 * Math.PI) * 0.42, -2.2, h * 1.3];
+    for (let i = 0; i < N * 3; i++) for (let j = 0; j < M; j++) { const t = 1.5 * Math.PI + i / (N * 3 - 1) * 3 * Math.PI, h = -1 + j / (M - 1) * 2; pts.push({ t, h }); }
+    const tA = 1.5 * Math.PI + 0.35, tB = tA + 2 * Math.PI, hA = 0;
+    const arc = (t0, t1) => { let s = 0; const n = 400; for (let k = 0; k < n; k++) { const t = t0 + (t1 - t0) * (k + .5) / n; s += 0.17 * Math.sqrt(t * t + 1) * (t1 - t0) / n; } return s; };
+    const A = roll(tA, hA), B = roll(tB, hA), eu = Math.hypot(A[0] - B[0], A[1] - B[1]), geo = arc(tA, tB);
+    const read = V.h('p', { class: 'vis-readout' });
+    let flat = false, cancel = null;
+    const btn = V.btn('Unroll the surface (the Isomap idea)', () => toggle(), 'primary');
+    root.append(V.h('div', { class: 'vis-row' }, btn), read);
+    read.innerHTML = `A and B sit on neighbouring layers of a rolled-up sheet. Straight through the air (Euclidean, red) they are ${V.fmt(eu, 2)} apart; along the surface (green) they are ${V.fmt(geo, 2)} apart. Isomap approximates the along-surface distance with paths through nearest neighbours; PCA, which uses straight-line geometry, would put them close together.`;
+    const sc = await V.scene3d(root, { radius: 9, phi: 1.25, theta: 1.25, target: [0, -0.3, 0], label: 'Swiss roll manifold' });
+    if (!sc) return;
+    const { THREE, scene } = sc;
+    const geoS = new THREE.SphereGeometry(0.045, 6, 5);
+    const col = t => new THREE.Color().setHSL(0.62 - (t - 1.5 * Math.PI) / (3 * Math.PI) * 0.62, 0.7, 0.5);
+    const meshes = pts.map(p => { const s = new THREE.Mesh(geoS, new THREE.MeshLambertMaterial({ color: col(p.t) })); s.position.set(...roll(p.t, p.h)); scene.add(s); return s; });
+    const mk = (p, c) => { const s = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), new THREE.MeshLambertMaterial({ color: c })); s.position.set(...p); scene.add(s); return s; };
+    const sA = mk(A, 0x0f172a), sB = mk(B, 0x0f172a);
+    const lA = V.label3d(THREE, 'A', '#0f172a', .35), lB = V.label3d(THREE, 'B', '#0f172a', .35); scene.add(lA, lB);
+    let straight = null, along = null;
+    function lines(k) {
+        if (straight) scene.remove(straight); if (along) scene.remove(along);
+        const P = (t, h) => { const a = roll(t, h), b = flatP(t, h); return a.map((v, j) => v + (b[j] - v) * k); };
+        const pa = P(tA, hA), pb = P(tB, hA);
+        sA.position.set(...pa); sB.position.set(...pb); lA.position.set(pa[0], pa[1] + .3, pa[2]); lB.position.set(pb[0], pb[1] + .3, pb[2]);
+        straight = V.line3d(THREE, [pa, pb], 0xe11d48); scene.add(straight);
+        const path = []; for (let s = 0; s <= 60; s++) path.push(P(tA + (tB - tA) * s / 60, hA + 0.02));
+        along = V.line3d(THREE, path, 0x059669); scene.add(along);
+        meshes.forEach((m, i) => m.position.set(...P(pts[i].t, pts[i].h)));
+        sc.dirty();
+    }
+    lines(0);
+    function toggle() {
+        flat = !flat; btn.textContent = flat ? 'Roll it back up' : 'Unroll the surface (the Isomap idea)';
+        if (cancel) cancel();
+        cancel = V.tween(1600, k => lines(flat ? k : 1 - k));
+    }
+};
+// Lecture 9 - reinforcement learning widgets
+
+// Discounted return: how gamma weighs later rewards
+ML_VIS.l9_return = function (root) {
+    const PRESETS = { taxi: [-1, -1, -1, -1, -1, 20], illegal: [-1, -1, -10, -1, -1, -1, 20], delayed: [-1, -1, -1, -1, -1, -1, -1, -1, -1, 100], slide: [-1, 20] };
+    let key = 'taxi', gamma = 0.9;
+    const W = 600, H = 300, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    root.append(V.h('div', { class: 'vis-row' }, V.seg([['slide', '-1 then +20'], ['taxi', 'Taxi delivery'], ['illegal', 'With an illegal action'], ['delayed', 'Delayed +100']], key, v => { key = v; draw(); }),
+        V.slider('discount γ', 0, 1, 0.01, gamma, v => { gamma = v; draw(); }, v => Number(v).toFixed(2))), svg, read);
+    function draw() {
+        V.clear(svg); const R = PRESETS[key], n = R.length, rr = V.rng(3);
+        const mx = Math.max(...R.map(Math.abs)), bw = Math.min(46, 500 / n - 10), x = k => 70 + k * (520 / n), y0 = 150, sc = 110 / mx;
+        V.rline(svg, 50, y0, 590, y0, '#94a3b8', 1.2, rr);
+        let G = 0;
+        R.forEach((r, k) => {
+            const w = gamma ** k, d = r * w; G += d;
+            svg.append(V.s('rect', { x: x(k), y: r >= 0 ? y0 - r * sc : y0, width: bw, height: Math.abs(r) * sc, fill: '#e2e8f0', rx: 3 }));
+            svg.append(V.s('rect', { x: x(k) + bw * .2, y: d >= 0 ? y0 - d * sc : y0, width: bw * .6, height: Math.max(1, Math.abs(d) * sc), fill: d >= 0 ? V.C.green : V.C.rose, rx: 3 }));
+            V.text(svg, x(k) + bw / 2, r >= 0 ? y0 - r * sc - 12 : y0 + Math.abs(r) * sc + 12, String(r), { size: 12, color: '#475569' });
+            V.text(svg, x(k) + bw / 2, 290, 'γ^' + k + '=' + V.fmt(w, 2), { size: 10.5, color: '#64748b' });
+            V.text(svg, x(k) + bw / 2, 274, 'r' + (k + 1), { size: 11, color: '#334155' });
+        });
+        V.text(svg, 20, 20, 'grey = reward as received · coloured = its discounted contribution γ^k r', { size: 12, color: '#64748b', anchor: 'start' });
+        const undisc = R.reduce((a, b) => a + b, 0);
+        read.innerHTML = `$G_t=\\sum_k \\gamma^k r_{t+k+1}$ = ${R.map((r, k) => (k ? (r < 0 ? ' - ' : ' + ') : (r < 0 ? '-' : '')) + V.fmt(Math.abs(r) * gamma ** k, 3)).join('')} = <b>${V.fmt(G, 3)}</b> (undiscounted sum ${undisc}). ` +
+            (gamma === 0 ? 'With γ = 0 only the first reward counts: a myopic agent.' : gamma > 0.95 ? 'With γ near 1 distant rewards count almost fully: a far-sighted agent.' : 'Each step further away is worth γ times less.');
+        renderMath(read);
+    }
+    draw();
+};
+
+// One Q-learning update, with a number line
+ML_VIS.l9_update = function (root) {
+    let q = 0, r = -1, a = 0.9, g = 0.75, next = [8, 2, -1, 0, 3, 1], term = false;
+    const W = 600, H = 170, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    const inp = V.h('input', { class: 'vis-input', value: next.join(', '), size: 18, 'aria-label': 'Next-state Q-values' });
+    inp.addEventListener('input', () => { const v = inp.value.split(/[ ,;]+/).map(Number).filter(Number.isFinite); if (v.length) { next = v; draw(); } });
+    const tm = V.h('input', { type: 'checkbox' }); tm.addEventListener('change', () => { term = tm.checked; draw(); });
+    const preset = (o) => { q = o[0]; r = o[1]; a = o[2]; g = o[3]; next = o[4]; inp.value = next.join(', '); sliders.forEach((s, i) => { s.input.value = o[i]; s.querySelector('output').textContent = Number(o[i]).toFixed(i >= 2 ? 2 : 1); }); draw(); };
+    const sliders = [V.slider('old Q(s,a)', -10, 20, 0.5, q, v => { q = v; draw(); }, v => Number(v).toFixed(1)), V.slider('reward r', -10, 20, 0.5, r, v => { r = v; draw(); }, v => Number(v).toFixed(1)),
+        V.slider('α', 0, 1, 0.05, a, v => { a = v; draw(); }, v => Number(v).toFixed(2)), V.slider('γ', 0, 1, 0.05, g, v => { g = v; draw(); }, v => Number(v).toFixed(2))];
+    root.append(V.h('div', { class: 'vis-row' }, V.btn('Slide 40 example', () => preset([0, -1, 0.9, 0.75, [8, 2, -1, 0, 3, 1]])), V.btn('Slide 41 exercise', () => preset([3, 2, 0.5, 0.8, [1, 6, -2]]))),
+        V.h('div', { class: 'vis-row' }, ...sliders), V.h('div', { class: 'vis-row' }, V.h('label', {}, 'next-state row Q(s′, ·): ', inp), V.h('label', {}, tm, ' transition truly terminates')), svg, read);
+    function draw() {
+        const best = Math.max(...next), target = r + (term ? 0 : g * best), td = target - q, nq = q + a * td;
+        V.clear(svg); const lo = Math.min(q, target, nq, 0) - 1, hi = Math.max(q, target, nq, 0) + 1, X = v => 40 + (v - lo) / (hi - lo) * 520, rr = V.rng(2);
+        V.rline(svg, 30, 100, 570, 100, '#94a3b8', 1.4, rr);
+        for (let v = Math.ceil(lo); v <= hi; v++) if ((hi - lo) < 30 || v % 5 === 0) { svg.append(V.s('line', { x1: X(v), y1: 96, x2: X(v), y2: 104, stroke: '#94a3b8' })); V.text(svg, X(v), 118, String(v), { size: 10, color: '#94a3b8' }); }
+        const mark = (v, c, lab, up) => { svg.append(V.s('circle', { cx: X(v), cy: 100, r: 7, fill: c })); V.text(svg, X(v), up ? 74 : 140, lab, { size: 12.5, color: c, weight: 700 }); };
+        svg.append(V.s('path', { d: `M${X(q)} 100 Q ${(X(q) + X(target)) / 2} 50 ${X(target)} 100`, fill: 'none', stroke: '#cbd5e1', 'stroke-width': 1.5, 'stroke-dasharray': '4 4' }));
+        if (Math.abs(nq - q) > 1e-9) V.arrow(svg, X(q), 88, X(nq), 88, V.C.orange, 2.6, rr);
+        mark(q, '#475569', 'old ' + V.fmt(q, 2), false); mark(target, V.C.green, 'target ' + V.fmt(target, 2), true); mark(nq, V.C.orange, 'new ' + V.fmt(nq, 3), false);
+        V.text(svg, 300, 16, `the update moves ${Math.round(a * 100)}% of the way from the old value to the target`, { size: 12, color: '#64748b' });
+        read.innerHTML = `Target $=r+\\gamma\\max_{a'}Q(s',a')$ = ${V.fmt(r, 2)} + ${term ? '0 (terminal: no future)' : V.fmt(g, 2) + ' x ' + V.fmt(best, 2)} = <b>${V.fmt(target, 3)}</b>. TD error = ${V.fmt(target, 3)} - ${V.fmt(q, 2)} = <b>${V.fmt(td, 3)}</b>. New $Q$ = ${V.fmt(q, 2)} + ${V.fmt(a, 2)} x ${V.fmt(td, 3)} = <b>${V.fmt(nq, 3)}</b>.` +
+            (r < 0 && nq > q ? ' A negative reward still raised the value, because the next state looks promising.' : '') + (a === 0 ? ' With α = 0 nothing is learned.' : a === 1 ? ' With α = 1 the old value is replaced by the target.' : '');
+        renderMath(read);
+    }
+    draw();
+};
+
+// Epsilon-greedy probabilities and a decay schedule
+ML_VIS.l9_epsilon = function (root) {
+    let eps = 0.3, m = 6, decay = 0.995;
+    const W = 600, H = 250, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    root.append(V.h('div', { class: 'vis-row' }, V.slider('ε', 0, 1, 0.01, eps, v => { eps = v; draw(); }, v => Number(v).toFixed(2)), V.slider('actions m', 2, 8, 1, m, v => { m = v; draw(); }),
+        V.slider('decay per episode', 0.98, 0.999, 0.001, decay, v => { decay = v; draw(); }, v => Number(v).toFixed(3))), svg, read);
+    function draw() {
+        V.clear(svg); const rr = V.rng(9), pg = 1 - eps + eps / m, po = eps / m;
+        V.text(svg, 140, 16, 'probability of each action', { size: 12, color: '#64748b' });
+        for (let k = 0; k < m; k++) { const p = k === 0 ? pg : po, x = 20 + k * (240 / m), h = p * 190; svg.append(V.s('rect', { x, y: 220 - h, width: 240 / m - 8, height: h, fill: k === 0 ? V.C.orange : '#cbd5e1', rx: 3 })); V.text(svg, x + (240 / m - 8) / 2, 234, k === 0 ? 'best' : 'a' + k, { size: 11 }); V.text(svg, x + (240 / m - 8) / 2, 210 - h, V.fmt(p, 3), { size: 10.5, color: '#475569' }); }
+        V.rline(svg, 320, 220, 590, 220, '#94a3b8', 1.2, rr); V.rline(svg, 320, 220, 320, 30, '#94a3b8', 1.2, rr);
+        V.text(svg, 455, 16, 'ε over 1,000 episodes (floor 0.01)', { size: 12, color: '#64748b' });
+        let d = ''; for (let e = 0; e <= 1000; e += 10) { const v = Math.max(0.01, 1 * decay ** e); d += (e ? 'L' : 'M') + (320 + e / 1000 * 270) + ' ' + (220 - v * 180); }
+        svg.append(V.s('path', { d, fill: 'none', stroke: V.C.orange, 'stroke-width': 2.5 }));
+        V.text(svg, 325, 36, '1.0', { size: 10, color: '#94a3b8', anchor: 'start' }); V.text(svg, 590, 236, 'episode 1,000', { size: 10, color: '#94a3b8', anchor: 'end' });
+        read.innerHTML = `With probability $1-\\epsilon$ the agent takes the best-known action; with probability $\\epsilon$ it picks uniformly among all ${m} actions - which can also be the best one. So P(best) = ${V.fmt(1 - eps, 2)} + ${V.fmt(eps, 2)}/${m} = <b>${V.fmt(pg, 3)}</b> and each other action gets ${V.fmt(po, 3)}. Decaying ε explores a lot early and exploits more as the table becomes trustworthy; evaluation uses the frozen greedy policy (ε = 0).`;
+        renderMath(read);
+    }
+    draw();
+};
+
+// A small grid world: train tabular Q-learning live
+function l9Grid() {
+    const R = 5, C = 6, walls = new Set(['1,1', '2,1', '3,3', '1,4']), goal = [0, 5], pit = [2, 3], start = [4, 0];
+    const D = [[-1, 0], [1, 0], [0, 1], [0, -1]]; // N S E W
+    const key = (r, c) => r + ',' + c;
+    function step(s, a) {
+        const [r, c] = s, nr = r + D[a][0], nc = c + D[a][1];
+        const ok = nr >= 0 && nr < R && nc >= 0 && nc < C && !walls.has(key(nr, nc)), ns = ok ? [nr, nc] : [r, c];
+        if (ns[0] === goal[0] && ns[1] === goal[1]) return [ns, 20, true];
+        if (ns[0] === pit[0] && ns[1] === pit[1]) return [ns, -10, true];
+        return [ns, -1, false];
+    }
+    const newQ = () => { const q = {}; for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) q[key(r, c)] = [0, 0, 0, 0]; return q; };
+    function episode(Q, eps, alpha, gamma, rnd, maxSteps = 100) {
+        let s = start.slice(), G = 0, path = [s.slice()];
+        for (let t = 0; t < maxSteps; t++) {
+            const row = Q[key(...s)], best = Math.max(...row), greedy = row.map((v, i) => v === best ? i : -1).filter(i => i >= 0);
+            const a = rnd() < eps ? Math.floor(rnd() * 4) : greedy[Math.floor(rnd() * greedy.length)];
+            const [ns, r, done] = step(s, a); G += r;
+            const target = r + (done ? 0 : gamma * Math.max(...Q[key(...ns)]));
+            row[a] += alpha * (target - row[a]);
+            s = ns; path.push(s.slice());
+            if (done) break;
+        }
+        return { G, path };
+    }
+    return { R, C, walls, goal, pit, start, key, step, newQ, episode, D };
+}
+
+ML_VIS.l9_grid = function (root) {
+    const g = l9Grid();
+    let Q = g.newQ(), eps = 0.2, alpha = 0.5, gamma = 0.9, n = 0, hist = [], last = null, rnd = V.rng(5), timer = null;
+    const W = 600, H = 340, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
+    const cs = 52, ox = 20, oy = 20;
+    root.append(V.h('div', { class: 'vis-row' }, V.slider('ε', 0, 1, 0.05, eps, v => { eps = v; }, v => Number(v).toFixed(2)), V.slider('α', 0.05, 1, 0.05, alpha, v => { alpha = v; }, v => Number(v).toFixed(2)), V.slider('γ', 0, 0.99, 0.01, gamma, v => { gamma = v; }, v => Number(v).toFixed(2))),
+        V.h('div', { class: 'vis-row' }, V.btn('Run 1 episode (animated)', () => animate(), 'primary'), V.btn('Train 50 episodes', () => { stop(); for (let i = 0; i < 50; i++) { const e = g.episode(Q, eps, alpha, gamma, rnd); hist.push(e.G); n++; last = e; } draw(); }),
+            V.btn('Show greedy route', () => { stop(); const e = g.episode(JSON.parse(JSON.stringify(Q)), 0, 0, gamma, V.rng(1), 40); last = e; draw('Greedy policy (ε = 0, no learning) from the start: return ' + e.G + ' in ' + (e.path.length - 1) + ' steps.'); }), V.btn('Reset table', () => { stop(); Q = g.newQ(); n = 0; hist = []; last = null; draw(); })), svg, read);
+    function stop() { if (timer) { clearInterval(timer); timer = null; } }
+    function animate() {
+        stop(); const e = g.episode(Q, eps, alpha, gamma, rnd); hist.push(e.G); n++; let k = 1;
+        timer = setInterval(() => { last = { path: e.path.slice(0, k + 1), G: e.G }; draw(); if (++k >= e.path.length) stop(); }, 140);
+    }
+    function draw(msg) {
+        V.clear(svg);
+        let lo = 0, hi = 0; for (const k in Q) { const m = Math.max(...Q[k]); lo = Math.min(lo, m); hi = Math.max(hi, m); }
+        for (let r = 0; r < g.R; r++) for (let c = 0; c < g.C; c++) {
+            const x = ox + c * cs, y = oy + r * cs, k = g.key(r, c);
+            let fill = '#fff';
+            if (g.walls.has(k)) fill = '#334155';
+            else if (r === g.goal[0] && c === g.goal[1]) fill = '#bbf7d0';
+            else if (r === g.pit[0] && c === g.pit[1]) fill = '#fecdd3';
+            else { const m = Math.max(...Q[k]); if (m > 0 && hi > 0) fill = `rgba(234,88,12,${0.08 + 0.55 * m / hi})`; else if (m < 0 && lo < 0) fill = `rgba(71,85,105,${0.05 + 0.25 * m / lo})`; }
+            svg.append(V.s('rect', { x, y, width: cs - 2, height: cs - 2, fill, stroke: '#cbd5e1', rx: 4 }));
+            if (g.walls.has(k)) continue;
+            if (r === g.goal[0] && c === g.goal[1]) { V.text(svg, x + cs / 2, y + cs / 2, '+20', { size: 15, weight: 700, color: V.C.green }); continue; }
+            if (r === g.pit[0] && c === g.pit[1]) { V.text(svg, x + cs / 2, y + cs / 2, '-10', { size: 15, weight: 700, color: V.C.rose }); continue; }
+            const row = Q[k], m = Math.max(...row);
+            if (row.some(v => v !== 0)) {
+                const a = row.indexOf(m), [dr, dc] = g.D[a], cx = x + cs / 2, cy = y + cs / 2 + 6;
+                V.arrow(svg, cx - dc * 10, cy - dr * 10, cx + dc * 12, cy + dr * 12, '#7c2d12', 2);
+                V.text(svg, x + cs / 2, y + 11, V.fmt(m, 1), { size: 10, color: '#475569' });
+            }
+            if (r === g.start[0] && c === g.start[1]) V.text(svg, x + 9, y + cs - 10, 'S', { size: 12, weight: 700, color: V.C.blue });
+        }
+        if (last && last.path) {
+            const pts = last.path.map(([r, c]) => (ox + c * cs + cs / 2) + ',' + (oy + r * cs + cs / 2)).join(' ');
+            svg.append(V.s('polyline', { points: pts, fill: 'none', stroke: V.C.blue, 'stroke-width': 2.5, opacity: .7 }));
+            const [r, c] = last.path[last.path.length - 1];
+            svg.append(V.s('circle', { cx: ox + c * cs + cs / 2, cy: oy + r * cs + cs / 2, r: 9, fill: V.C.blue, stroke: '#fff', 'stroke-width': 2 }));
+        }
+        // returns chart
+        const x0 = 350, y0 = 300, w = 230, h = 240, rr = V.rng(4);
+        V.rline(svg, x0, y0, x0 + w, y0, '#94a3b8', 1.2, rr); V.rline(svg, x0, y0, x0, y0 - h, '#94a3b8', 1.2, rr);
+        V.text(svg, x0 + w / 2, 14, 'return per episode', { size: 12, color: '#64748b' });
+        const lo2 = -100, hi2 = 20, Y = v => y0 - (Math.max(lo2, v) - lo2) / (hi2 - lo2) * h;
+        svg.append(V.s('line', { x1: x0, y1: Y(0), x2: x0 + w, y2: Y(0), stroke: '#e2e8f0' }));
+        V.text(svg, x0 - 4, Y(0), '0', { size: 10, color: '#94a3b8', anchor: 'end' }); V.text(svg, x0 - 4, Y(20), '20', { size: 10, color: '#94a3b8', anchor: 'end' }); V.text(svg, x0 - 4, Y(-100), '-100', { size: 10, color: '#94a3b8', anchor: 'end' });
+        if (hist.length) { const N = hist.length; let d = ''; hist.forEach((v, i) => { d += (i ? 'L' : 'M') + (x0 + (N === 1 ? 0 : i / (N - 1)) * w) + ' ' + Y(v); }); svg.append(V.s('path', { d, fill: 'none', stroke: V.C.orange, 'stroke-width': 1.6 })); }
+        V.text(svg, x0 + w / 2, 318, n + ' episodes', { size: 11, color: '#64748b' });
+        read.innerHTML = msg || (n ? `After ${n} episodes${last ? ', last return ' + last.G : ''}. Arrows show the greedy action in each cell; numbers are the largest Q-value. Every step costs -1, so values grow towards the +20 goal and shorter routes win. Lower ε to exploit, set ε = 0 from the start to see how a never-exploring agent can get stuck.` : 'Empty Q-table: every value is 0, so there is no greedy preference yet. Run episodes to fill it.');
+    }
+    draw();
+};
+
+// The learned value landscape of the grid world in 3D
+ML_VIS.l9_value3d = async function (root) {
+    const g = l9Grid();
+    let gamma = 0.9;
+    const read = V.h('p', { class: 'vis-readout' });
+    root.append(V.h('div', { class: 'vis-row' }, V.slider('γ (retrains 600 episodes)', 0, 0.99, 0.01, gamma, v => { gamma = v; build(); }, v => Number(v).toFixed(2))), read);
+    const sc = await V.scene3d(root, { radius: 9, phi: 0.95, theta: 0.7, target: [0, 0.6, 0], label: 'Value landscape of the grid world' });
+    if (!sc) return;
+    const { THREE, scene } = sc;
+    let group = null;
+    function build() {
+        const Q = g.newQ(), rnd = V.rng(7);
+        for (let i = 0; i < 600; i++) g.episode(Q, Math.max(0.05, 0.6 * 0.995 ** i), 0.5, gamma, rnd);
+        if (group) scene.remove(group);
+        group = new THREE.Group(); scene.add(group);
+        const S = 0.8, x = c => (c - 2.5) * S, z = r => (r - 2) * S;
+        let hi = 1; for (const k in Q) hi = Math.max(hi, Math.max(...Q[k]));
+        for (let r = 0; r < g.R; r++) for (let c = 0; c < g.C; c++) {
+            const k = g.key(r, c);
+            let h = 0.04, col = 0xe2e8f0;
+            if (g.walls.has(k)) { h = 0.5; col = 0x334155; }
+            else if (r === g.goal[0] && c === g.goal[1]) { h = 2.4; col = 0x16a34a; }
+            else if (r === g.pit[0] && c === g.pit[1]) { h = 0.04; col = 0xe11d48; }
+            else { const m = Math.max(...Q[k]); h = Math.max(0.04, m / hi * 2.2); col = m > 0 ? 0xea580c : 0x94a3b8; }
+            const box = new THREE.Mesh(new THREE.BoxGeometry(S * .9, h, S * .9), new THREE.MeshLambertMaterial({ color: col, transparent: true, opacity: .9 }));
+            box.position.set(x(c), h / 2, z(r)); group.add(box);
+        }
+        const e = g.episode(JSON.parse(JSON.stringify(Q)), 0, 0, gamma, V.rng(1), 40);
+        group.add(V.line3d(THREE, e.path.map(([r, c]) => { const m = (r === g.goal[0] && c === g.goal[1]) ? 2.4 : Math.max(0.04, Math.max(...Q[g.key(r, c)]) / hi * 2.2); return [x(c), m + 0.15, z(r)]; }), 0x2563eb));
+        const sl = V.label3d(THREE, 'start', '#2563eb', .28); sl.position.set(x(0), 0.6, z(4)); group.add(sl);
+        const gl = V.label3d(THREE, 'goal +20', '#16a34a', .28); gl.position.set(x(5), 2.8, z(0)); group.add(gl);
+        sc.dirty();
+        read.innerHTML = `Bar height = the largest learned Q-value in each cell (orange = positive, grey = negative). The blue line is the greedy route, which climbs the landscape towards the goal. Greedy route: ${e.path.length - 1} steps, return ${e.G}. ` +
+            (gamma < 0.3 ? 'With a small γ the +20 hardly reaches cells far from the goal, so the landscape is flat there and the agent is short-sighted.' : 'Raising γ lets the goal\'s value spread further back through the grid.');
+    }
+    build();
+};
+
+// Taxi-v3: real dynamics, state encoding and an agent trained in the browser
+function l9Taxi() {
+    const MAP = ['+---------+', '|R: | : :G|', '| : | : : |', '| : : : : |', '| | : | : |', '|Y| : |B: |', '+---------+'];
+    const LOCS = [[0, 0], [0, 4], [4, 0], [4, 3]], NAMES = ['R', 'G', 'Y', 'B'];
+    const enc = (r, c, p, d) => ((r * 5 + c) * 5 + p) * 4 + d;
+    const dec = s => { const d = s % 4; s = (s - d) / 4; const p = s % 5; s = (s - p) / 5; const c = s % 5; return [(s - c) / 5, c, p, d]; };
+    function step(s, a) {
+        let [r, c, p, d] = dec(s), rew = -1, done = false;
+        if (a === 0) r = Math.min(r + 1, 4);
+        else if (a === 1) r = Math.max(r - 1, 0);
+        else if (a === 2) { if (MAP[1 + r][2 * c + 2] === ':') c = Math.min(c + 1, 4); }
+        else if (a === 3) { if (MAP[1 + r][2 * c] === ':') c = Math.max(c - 1, 0); }
+        else if (a === 4) { if (p < 4 && LOCS[p][0] === r && LOCS[p][1] === c) p = 4; else rew = -10; }
+        else { const at = LOCS.findIndex(l => l[0] === r && l[1] === c); if (p === 4 && at === d) { p = d; done = true; rew = 20; } else if (p === 4 && at >= 0) p = at; else rew = -10; }
+        return [enc(r, c, p, d), rew, done];
+    }
+    function randomStart(rnd) { let p, d; do { p = Math.floor(rnd() * 4); d = Math.floor(rnd() * 4); } while (p === d); return enc(Math.floor(rnd() * 5), Math.floor(rnd() * 5), p, d); }
+    function train(episodes, rnd) {
+        const Q = Array.from({ length: 500 }, () => new Float64Array(6));
+        for (let e = 0; e < episodes; e++) {
+            let s = randomStart(rnd);
+            for (let t = 0; t < 200; t++) {
+                const row = Q[s]; let a;
+                if (rnd() < 0.1) a = Math.floor(rnd() * 6); else { a = 0; for (let k = 1; k < 6; k++) if (row[k] > row[a]) a = k; }
+                const [ns, r, done] = step(s, a);
+                let best = Q[ns][0]; for (let k = 1; k < 6; k++) best = Math.max(best, Q[ns][k]);
+                row[a] += 0.1 * (r + (done ? 0 : 0.95 * best) - row[a]);
+                s = ns; if (done) break;
+            }
+        }
+        return Q;
+    }
+    return { MAP, LOCS, NAMES, enc, dec, step, randomStart, train };
+}
+
+ML_VIS.l9_taxi = function (root) {
+    const T = l9Taxi(), ACT = ['South', 'North', 'East', 'West', 'Pickup', 'Drop-off'];
+    let st = [3, 1, 2, 0], Q = null, path = [], timer = null, trainedEp = 0;
+    const W = 600, H = 330, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' }), qread = V.h('p', { class: 'vis-readout' });
+    const sel = (lab, opts, i) => { const s = V.h('select', { class: 'vis-input', 'aria-label': lab, onchange: e => { st[i] = Number(e.target.value); path = []; stop(); draw(); } }, ...opts.map(([v, t]) => V.h('option', Object.assign({ value: v }, v === st[i] ? { selected: 'selected' } : {}), t))); return V.h('label', {}, lab + ' ', s); };
+    const sels = [sel('row', [0, 1, 2, 3, 4].map(v => [v, v]), 0), sel('col', [0, 1, 2, 3, 4].map(v => [v, v]), 1),
+        sel('passenger', [[0, '0 · at R'], [1, '1 · at G'], [2, '2 · at Y'], [3, '3 · at B'], [4, '4 · in taxi']], 2), sel('destination', [[0, '0 · R'], [1, '1 · G'], [2, '2 · Y'], [3, '3 · B']], 3)];
+    const trainB = V.btn('Train Q-learning (6,000 episodes)', () => { stop(); const t0 = performance.now(); Q = T.train(6000, V.rng(42)); trainedEp = 6000; draw(`Trained in ${Math.round(performance.now() - t0)} ms with α = 0.1, γ = 0.95, ε = 0.1 on random starts.`); }, 'primary');
+    const runB = V.btn('Drive with the greedy policy', () => drive());
+    root.append(V.h('div', { class: 'vis-row' }, ...sels), V.h('div', { class: 'vis-row' }, trainB, runB, V.btn('Random state', () => { const r = Math.random; const s = T.randomStart(r); st = T.dec(s); sels.forEach((l, i) => { l.querySelector('select').value = st[i]; }); path = []; stop(); draw(); })), svg, read, qread);
+    function stop() { if (timer) { clearInterval(timer); timer = null; } }
+    function drive() {
+        if (!Q) { read.innerHTML = 'Train the agent first - an all-zero table has no preferences.'; return; }
+        stop(); let s = T.enc(...st), k = 0, G = 0; path = [{ s, a: null, r: 0 }];
+        timer = setInterval(() => {
+            const row = Q[s]; let a = 0; for (let j = 1; j < 6; j++) if (row[j] > row[a]) a = j;
+            const [ns, r, done] = T.step(s, a); G += r; s = ns; path.push({ s, a, r }); st = T.dec(s);
+            draw(`Step ${path.length - 1}: ${ACT[a]} → reward ${r}. Return so far ${G}.` + (done ? ' Delivered - episode terminates.' : ''));
+            if (done || ++k > 30) stop();
+        }, 420);
+    }
+    function draw(msg) {
+        V.clear(svg); const cs = 52, ox = 20, oy = 30;
+        V.text(svg, ox + 130, 16, 'Taxi-v3 (5 x 5)', { size: 13, color: '#64748b' });
+        for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
+            svg.append(V.s('rect', { x: ox + c * cs, y: oy + r * cs, width: cs, height: cs, fill: '#f8fafc', stroke: '#e2e8f0' }));
+        }
+        T.LOCS.forEach(([r, c], i) => { svg.append(V.s('rect', { x: ox + c * cs + 3, y: oy + r * cs + 3, width: cs - 6, height: cs - 6, fill: ['#fee2e2', '#dcfce7', '#fef9c3', '#dbeafe'][i], rx: 5 })); V.text(svg, ox + c * cs + 12, oy + r * cs + 14, T.NAMES[i], { size: 13, weight: 700, color: ['#dc2626', '#16a34a', '#a16207', '#2563eb'][i] }); });
+        for (let r = 0; r < 5; r++) for (let c = 0; c < 4; c++) if (T.MAP[1 + r][2 * c + 2] === '|') svg.append(V.s('line', { x1: ox + (c + 1) * cs, y1: oy + r * cs, x2: ox + (c + 1) * cs, y2: oy + (r + 1) * cs, stroke: '#0f172a', 'stroke-width': 5 }));
+        svg.append(V.s('rect', { x: ox, y: oy, width: 5 * cs, height: 5 * cs, fill: 'none', stroke: '#0f172a', 'stroke-width': 4 }));
+        const [r, c, p, d] = st;
+        const dl = T.LOCS[d]; svg.append(V.s('rect', { x: ox + dl[1] * cs + 1, y: oy + dl[0] * cs + 1, width: cs - 2, height: cs - 2, fill: 'none', stroke: '#7c3aed', 'stroke-width': 3, 'stroke-dasharray': '5 3', rx: 6 }));
+        if (path.length > 1) svg.append(V.s('polyline', { points: path.map(q => { const [rr, cc] = T.dec(q.s); return (ox + cc * cs + cs / 2) + ',' + (oy + rr * cs + cs / 2); }).join(' '), fill: 'none', stroke: V.C.orange, 'stroke-width': 2, opacity: .6 }));
+        svg.append(V.s('rect', { x: ox + c * cs + 10, y: oy + r * cs + 14, width: cs - 20, height: cs - 26, rx: 6, fill: p === 4 ? '#22c55e' : '#facc15', stroke: '#0f172a' }));
+        if (p < 4) { const pl = T.LOCS[p]; svg.append(V.s('circle', { cx: ox + pl[1] * cs + cs - 13, cy: oy + pl[0] * cs + cs - 13, r: 7, fill: '#0f172a' })); }
+        // encoding panel
+        const s = T.enc(r, c, p, d), a1 = 5 * r + c, a2 = 5 * a1 + p;
+        const tx = 310; V.text(svg, tx, 40, 'Encode the state', { size: 14, weight: 700, color: '#0f172a', anchor: 'start' });
+        [`(r, c, p, d) = (${r}, ${c}, ${p}, ${d})`, `5r + c = 5·${r} + ${c} = ${a1}`, `5·${a1} + p = ${a2}`, `4·${a2} + d = ${s}`].forEach((line, i) => V.text(svg, tx, 66 + i * 22, line, { size: 13, color: '#334155', anchor: 'start' }));
+        V.text(svg, tx, 166, 'state ' + s, { size: 26, weight: 700, color: V.C.orange, anchor: 'start' });
+        V.text(svg, tx, 192, '500 states x 6 actions = 3,000 Q-cells', { size: 12, color: '#64748b', anchor: 'start' });
+        V.text(svg, tx, 210, 'taxi yellow = empty, green = carrying', { size: 12, color: '#64748b', anchor: 'start' });
+        V.text(svg, tx, 228, 'black dot = waiting passenger, purple = destination', { size: 12, color: '#64748b', anchor: 'start' });
+        // Q row
+        if (Q) {
+            const row = Q[s]; let best = 0; for (let j = 1; j < 6; j++) if (row[j] > row[best]) best = j;
+            ACT.forEach((nm, j) => { const x = tx + j * 46; svg.append(V.s('rect', { x, y: 250, width: 42, height: 40, rx: 5, fill: j === best ? '#ffedd5' : '#f1f5f9', stroke: j === best ? V.C.orange : '#e2e8f0' })); V.text(svg, x + 21, 262, nm.slice(0, 5), { size: 10, color: '#475569' }); V.text(svg, x + 21, 280, V.fmt(row[j], 1), { size: 11.5, weight: 700, color: j === best ? V.C.orange : '#334155' }); });
+            V.text(svg, tx, 306, 'Q-table row for this state (greedy = highlighted)', { size: 11, color: '#64748b', anchor: 'start' });
+        }
+        read.innerHTML = msg || `The index ${s} is just an identifier: neighbouring numbers are not neighbouring squares. Rewards: -1 per step (a wall still costs a step), -10 for an illegal pickup or drop-off, +20 for a correct delivery, which ends the episode.`;
+        qread.innerHTML = Q ? `The trained table now has ${[...Q].filter(rw => rw.some(v => v !== 0)).length} visited rows out of 500. The environment's own table <code>P[state][action]</code> lists (probability, next state, reward, done); Q-learning never reads it - it learns only from <code>env.step</code>.` : 'The Q-table starts at zero (shape 500 x 6).';
+    }
+    draw();
 };
