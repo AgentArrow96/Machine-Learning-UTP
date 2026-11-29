@@ -5,3 +5,6 @@ app/_aws_backup/
 # Local lecture slides and viewer
 
 /app/lecture-slides.js
+/app/pdf/
+/app/pastyears/
+/app/local-practice.js

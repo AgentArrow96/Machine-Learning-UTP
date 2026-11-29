@@ -145,7 +145,20 @@
 
         // Page loading: each page's content lives in assets/pages/<id>.js and calls ML_PAGE when loaded
         const pageLoads = {}, pageReady = {};
+        // YouTube refuses to play embeds without a referring web origin (Error 153), which a page opened
+        // from disk (file://) never sends. There, swap each player for a thumbnail that opens YouTube.
+        function localVideoFallback(sec) {
+            if (location.protocol !== 'file:') return;
+            sec.querySelectorAll('.video-frame iframe').forEach(f => {
+                const m = f.src.match(/embed\/([\w-]{11})/); if (!m) return;
+                const a = document.createElement('a');
+                a.className = 'video-local'; a.href = 'https://www.youtube.com/watch?v=' + m[1]; a.target = '_blank'; a.rel = 'noopener';
+                a.innerHTML = '<img alt="" loading="lazy" src="https://i.ytimg.com/vi/' + m[1] + '/hqdefault.jpg"><span>Opened from a local file, so YouTube will not play it here. Click to watch on YouTube; it plays in the page on the published site.</span>';
+                f.replaceWith(a);
+            });
+        }
         function setupPage(sec) {
+            localVideoFallback(sec);
             fillDiagrams(sec);
             renderMath(sec);
             initVisuals(sec);
@@ -179,6 +192,23 @@
             idle(next);
         }
 
+        // Local-only extras (lecture slide tabs, original-paper links on Practice Questions) exist only on the
+        // owner's computer and are git-ignored. Only a copy opened from disk asks for them; the published site never does.
+        function loadLocalSlides() {
+            if (location.protocol !== 'file:') return Promise.resolve();
+            return Promise.all(['lecture-slides.js', 'local-practice.js'].map(src => new Promise(resolve => {
+                const s = document.createElement('script');
+                s.src = src;
+                s.onload = s.onerror = () => resolve();
+                document.head.append(s);
+            })));
+        }
+        // Practice Questions: hide or show every model answer in one practice set
+        document.addEventListener('click', e => {
+            const b = e.target.closest('[data-py]'); if (!b) return;
+            const paper = b.closest('.py-paper'); if (!paper) return;
+            paper.querySelectorAll('details.py-ans').forEach(d => d.open = b.dataset.py === 'show');
+        });
         function navTo(page) {
             document.querySelectorAll('.page-section').forEach(s => s.classList.add('hidden'));
             const target = document.getElementById('sec-' + page);
@@ -355,6 +385,8 @@
         }
         document.addEventListener('DOMContentLoaded', () => {
             initLastUpdated();
-            const hash = location.hash.replace('#', '');
-            navTo(hash && document.getElementById('sec-' + hash) ? hash : 'home').then(preloadPages);
+            loadLocalSlides().then(() => {
+                const hash = location.hash.replace('#', '');
+                navTo(hash && document.getElementById('sec-' + hash) ? hash : 'home').then(preloadPages);
+            });
         });
