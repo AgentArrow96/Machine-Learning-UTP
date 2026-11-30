@@ -2594,6 +2594,9 @@
 .t2-ans { border-left-color: #2563eb; background: #eff6ff; }
 .t2-ans > .py-md { padding: 10px 16px 12px; }
 .t2-q .viz { margin-top: 16px; }
+.overall-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.overall-links .py-src { font-size: 13px; padding: 6px 11px; }
+.nav-btn.nav-overall { font-weight: 800; }
 
         /* Helper classes (generated from former inline styles) */
         .ta-r { text-align: right; }
