@@ -2705,23 +2705,33 @@ ML_VIS.l8_kmeans = function (root) {
 ML_VIS.l8_dendro = function (root) {
     const P = [[1.2, 1.5], [1.8, 1.1], [2.0, 2.2], [6.2, 1.6], [7.0, 1.2], [6.6, 2.4], [4.2, 6.6], [5.0, 7.4]];
     const names = 'ABCDEFGH'.split('');
-    let link = 'single', merges, cut, maxH;
+    const GREY = '#94a3b8', NEW = V.C.amber;
+    let link = 'single', merges, cut, maxH, shown = null;
     const W = 640, H = 340, svg = V.svg(W, H), read = V.h('p', { class: 'vis-readout' });
     const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const centre = M => [V.mean(M.map(i => P[i][0])), V.mean(M.map(i => P[i][1]))];
+    const setName = M => '{' + M.map(i => names[i]).sort().join(', ') + '}';
+    // distance between two clusters under the chosen linkage, plus the points that explain it
+    function dist(A, B) {
+        if (link === 'single' || link === 'complete') {
+            let best = null;
+            A.forEach(a => B.forEach(b => { const v = d(P[a], P[b]); if (!best || (link === 'single' ? v < best.v : v > best.v)) best = { v, pair: [a, b] }; }));
+            return best;
+        }
+        if (link === 'average') return { v: V.mean(A.flatMap(a => B.map(b => d(P[a], P[b])))) };
+        return { v: Math.sqrt(2 * A.length * B.length / (A.length + B.length)) * d(centre(A), centre(B)) };
+    }
     function build() {
         let cl = P.map((p, i) => ({ id: i, members: [i], h: 0 }));
         merges = []; let next = P.length;
         while (cl.length > 1) {
             let best = null;
             for (let i = 0; i < cl.length; i++) for (let j = i + 1; j < cl.length; j++) {
-                const A = cl[i].members, B = cl[j].members; let v;
-                if (link === 'single') v = Math.min(...A.flatMap(a => B.map(b => d(P[a], P[b]))));
-                else if (link === 'complete') v = Math.max(...A.flatMap(a => B.map(b => d(P[a], P[b]))));
-                else if (link === 'average') v = V.mean(A.flatMap(a => B.map(b => d(P[a], P[b]))));
-                else { const ca = [V.mean(A.map(a => P[a][0])), V.mean(A.map(a => P[a][1]))], cb = [V.mean(B.map(b => P[b][0])), V.mean(B.map(b => P[b][1]))]; v = Math.sqrt(2 * A.length * B.length / (A.length + B.length)) * d(ca, cb); }
-                if (!best || v < best.v) best = { i, j, v };
+                const r = dist(cl[i].members, cl[j].members);
+                if (!best || r.v < best.v - 1e-9) best = Object.assign({ i, j }, r);
             }
-            const a = cl[best.i], b = cl[best.j], n = { id: next++, members: a.members.concat(b.members), h: best.v, kids: [a, b] };
+            const a = cl[best.i], b = cl[best.j];
+            const n = { id: next++, idx: merges.length, members: a.members.concat(b.members), h: best.v, pair: best.pair, kids: [a, b] };
             merges.push(n); cl = cl.filter((_, k) => k !== best.i && k !== best.j).concat([n]);
         }
         maxH = merges[merges.length - 1].h;
@@ -2729,36 +2739,100 @@ ML_VIS.l8_dendro = function (root) {
         cutSl.querySelector('output').textContent = cut.toFixed(2);
         draw();
     }
-    const cutSl = V.slider('cut height', 0, 10, 0.01, 3, v => { cut = v; draw(); }, v => Number(v).toFixed(2));
-    root.append(V.h('div', { class: 'vis-row' }, V.seg([['single', 'Single'], ['complete', 'Complete'], ['average', 'Average'], ['ward', 'Ward']], link, v => { link = v; build(); }), cutSl), svg, read);
+    const stepping = () => shown !== null;
+    const go = k => { shown = Math.max(0, Math.min(merges.length, k)); draw(); };
+    const cutSl = V.slider('cut height', 0, 10, 0.01, 3, v => { cut = v; shown = null; draw(); }, v => Number(v).toFixed(2));
+    const counter = V.h('span', { class: 'vis-step-count' });
+    const backB = V.btn('← Back', () => go((stepping() ? shown : merges.length) - 1));
+    const stepB = V.btn('Step →', () => go(stepping() ? shown + 1 : 0), 'primary');
+    const allB = V.btn('Show full tree', () => { shown = null; draw(); });
+    root.append(
+        V.h('div', { class: 'vis-row' }, V.seg([['single', 'Single'], ['complete', 'Complete'], ['average', 'Average'], ['ward', 'Ward']], link, v => { link = v; build(); }), cutSl),
+        V.h('div', { class: 'vis-row' }, stepB, backB, allB, counter),
+        svg, read);
     function draw() {
         V.clear(svg); const rr = V.rng(8);
-        // groups under the cut
+        const step = stepping(), latest = step && shown > 0 ? merges[shown - 1] : null;
+        const kept = n => step ? n.idx < shown : n.h <= cut;
+        // the clusters that exist at this moment
         const root_ = merges[merges.length - 1], groups = [];
-        const walk = n => { if (n.h <= cut || !n.kids) groups.push(n.members); else n.kids.forEach(walk); };
+        const walk = n => { if (!n.kids || kept(n)) groups.push(n.members); else n.kids.forEach(walk); };
         walk(root_);
         const gOf = i => groups.findIndex(g => g.includes(i));
+        const colOf = i => step && groups[gOf(i)].length === 1 ? GREY : L8_COLORS[gOf(i) % 8];
         // scatter (left)
         const sx = x => 20 + x / 8 * 240, sy = y => 300 - y / 8 * 270;
         V.rrect(svg, 10, 20, 260, 300, '#cbd5e1', null, rr, 1);
-        groups.forEach((g, k) => { if (g.length > 1) { const xs = g.map(i => sx(P[i][0])), ys = g.map(i => sy(P[i][1])); const cx = V.mean(xs), cy = V.mean(ys), rx = Math.max(...xs.map(x => Math.abs(x - cx))) + 18, ry = Math.max(...ys.map(y => Math.abs(y - cy))) + 18; svg.append(V.s('ellipse', { cx, cy, rx, ry, fill: L8_COLORS[k % 8], opacity: .12, stroke: L8_COLORS[k % 8], 'stroke-dasharray': '4 3' })); } });
-        P.forEach((p, i) => { svg.append(V.s('circle', { cx: sx(p[0]), cy: sy(p[1]), r: 7, fill: L8_COLORS[gOf(i) % 8] })); V.text(svg, sx(p[0]) + 13, sy(p[1]) - 9, names[i], { size: 13, weight: 700 }); });
-        // dendrogram (right)
-        const order = []; const leafs = n => { if (!n.kids) order.push(n.id); else n.kids.forEach(leafs); }; leafs(root_);
-        const lx = id => 320 + order.indexOf(id) * 40, hy = h => 300 - h / (maxH * 1.08) * 270;
-        const pos = {}; P.forEach((_, i) => { pos[i] = [lx(i), hy(0)]; });
-        V.rline(svg, 300, 300, 300, 22, '#94a3b8', 1.2, rr); V.text(svg, 296, 16, 'merge height', { size: 11, color: '#64748b', anchor: 'start' });
-        merges.forEach(n => {
-            const [a, b] = n.kids, pa = pos[a.id], pb = pos[b.id], y = hy(n.h), col = n.h <= cut ? L8_COLORS[gOf(n.members[0]) % 8] : '#475569';
-            svg.append(V.s('path', { d: `M${pa[0]} ${pa[1]}V${y}H${pb[0]}V${pb[1]}`, fill: 'none', stroke: col, 'stroke-width': 2.4 }));
-            pos[n.id] = [(pa[0] + pb[0]) / 2, y];
+        groups.forEach((g, k) => {
+            if (g.length < 2) return;
+            const xs = g.map(i => sx(P[i][0])), ys = g.map(i => sy(P[i][1])), cx = V.mean(xs), cy = V.mean(ys);
+            const rx = Math.max(...xs.map(x => Math.abs(x - cx))) + 18, ry = Math.max(...ys.map(y => Math.abs(y - cy))) + 18;
+            const isNew = latest && g.length === latest.members.length && g.every(i => latest.members.includes(i));
+            svg.append(V.s('ellipse', { cx, cy, rx, ry, fill: L8_COLORS[k % 8], 'fill-opacity': .12, stroke: isNew ? NEW : L8_COLORS[k % 8], 'stroke-width': isNew ? 3 : 1, 'stroke-dasharray': isNew ? 'none' : '4 3' }));
         });
-        order.forEach(id => V.text(svg, lx(id), 316, names[id], { size: 13, weight: 700, color: L8_COLORS[gOf(id) % 8] }));
-        const cy = hy(cut);
-        svg.append(V.s('line', { x1: 305, y1: cy, x2: 630, y2: cy, stroke: V.C.rose, 'stroke-width': 2, 'stroke-dasharray': '6 4' }));
-        V.text(svg, 628, cy - 9, 'cut', { size: 12, color: V.C.rose, anchor: 'end' });
-        const crossings = groups.length;
-        read.innerHTML = `${link[0].toUpperCase() + link.slice(1)} linkage. Merge heights: ${merges.map(n => V.fmt(n.h, 2)).join(', ')}. The cut at ${cut.toFixed(2)} crosses <b>${crossings}</b> branch${crossings === 1 ? '' : 'es'}, giving ${crossings} cluster${crossings === 1 ? '' : 's'}: ${groups.map(g => '{' + g.map(i => names[i]).sort().join(', ') + '}').join(' ')}. Leaf order on the axis can change without changing the merges.`;
+        if (latest) {
+            // show what the linkage measured for the newest merge
+            const [a, b] = latest.kids;
+            const [p, q] = latest.pair ? latest.pair.map(i => P[i]) : [centre(a.members), centre(b.members)];
+            svg.append(V.s('line', { x1: sx(p[0]), y1: sy(p[1]), x2: sx(q[0]), y2: sy(q[1]), stroke: NEW, 'stroke-width': 2.4, 'stroke-dasharray': '5 4' }));
+            if (!latest.pair) [p, q].forEach(c => svg.append(V.s('path', { d: `M${sx(c[0]) - 5} ${sy(c[1]) - 5}l10 10m0 -10l-10 10`, stroke: NEW, 'stroke-width': 2.4 })));
+            // label sits just above the new cluster so it never hides a point
+            const xs = latest.members.map(i => sx(P[i][0])), ys = latest.members.map(i => sy(P[i][1]));
+            const mx = Math.max(40, Math.min(240, V.mean(xs))), my = Math.max(34, Math.min(...ys) - 36);
+            svg.append(V.s('rect', { x: mx - 19, y: my - 10, width: 38, height: 20, rx: 5, fill: '#fff', stroke: NEW }));
+            V.text(svg, mx, my + 1, V.fmt(latest.h, 2), { size: 12, weight: 700, color: NEW });
+        }
+        P.forEach((p, i) => { svg.append(V.s('circle', { cx: sx(p[0]), cy: sy(p[1]), r: 7, fill: colOf(i) })); V.text(svg, sx(p[0]) + 13, sy(p[1]) - 9, names[i], { size: 13, weight: 700 }); });
+        // dendrogram (right) with a numbered height axis
+        const order = []; const leafs = n => { if (!n.kids) order.push(n.id); else n.kids.forEach(leafs); }; leafs(root_);
+        const top = maxH * 1.08, lx = id => 330 + order.indexOf(id) * 40, hy = h => 300 - h / top * 270;
+        const tick = [0.25, 0.5, 1, 2, 5, 10, 20].find(t => top / t <= 6);
+        for (let t = 0; t <= top + 1e-9; t += tick) {
+            svg.append(V.s('line', { x1: 306, y1: hy(t), x2: 630, y2: hy(t), stroke: '#e2e8f0', 'stroke-width': 1 }));
+            svg.append(V.s('line', { x1: 300, y1: hy(t), x2: 306, y2: hy(t), stroke: '#94a3b8', 'stroke-width': 1.2 }));
+            V.text(svg, 296, hy(t), V.fmt(t, 2), { size: 11, color: '#64748b', anchor: 'end' });
+        }
+        V.rline(svg, 306, 300, 306, 22, '#94a3b8', 1.2, rr); V.text(svg, 300, 12, 'merge height (cluster distance)', { size: 11, color: '#64748b', anchor: 'start' });
+        const pos = {}; P.forEach((_, i) => { pos[i] = [lx(i), hy(0)]; });
+        merges.forEach(n => {
+            const [a, b] = n.kids, pa = pos[a.id], pb = pos[b.id], y = hy(n.h);
+            pos[n.id] = [(pa[0] + pb[0]) / 2, y];
+            if (step && n.idx >= shown) return;
+            const isNew = n === latest;
+            const col = isNew ? NEW : step ? L8_COLORS[gOf(n.members[0]) % 8] : n.h <= cut ? L8_COLORS[gOf(n.members[0]) % 8] : '#475569';
+            svg.append(V.s('path', { d: `M${pa[0]} ${pa[1]}V${y}H${pb[0]}V${pb[1]}`, fill: 'none', stroke: col, 'stroke-width': isNew ? 3.6 : 2.4 }));
+            if (step) V.text(svg, pos[n.id][0], y - 9, String(n.idx + 1), { size: 11, weight: 700, color: col });
+        });
+        order.forEach(id => V.text(svg, lx(id), 316, names[id], { size: 13, weight: 700, color: colOf(id) }));
+        if (latest) {
+            const y = hy(latest.h);
+            svg.append(V.s('line', { x1: 306, y1: y, x2: Math.min(pos[latest.kids[0].id][0], pos[latest.kids[1].id][0]), y2: y, stroke: NEW, 'stroke-width': 1.6, 'stroke-dasharray': '3 3' }));
+        }
+        if (!step) {
+            const cy = hy(cut);
+            svg.append(V.s('line', { x1: 306, y1: cy, x2: 630, y2: cy, stroke: V.C.rose, 'stroke-width': 2, 'stroke-dasharray': '6 4' }));
+            V.text(svg, 628, cy - 9, 'cut', { size: 12, color: V.C.rose, anchor: 'end' });
+        }
+        // controls and explanation
+        const total = merges.length;
+        counter.textContent = step ? `Merge ${shown} of ${total}` : `Full tree · ${total} merges`;
+        backB.disabled = step && shown === 0;
+        stepB.disabled = step && shown === total;
+        const L = link[0].toUpperCase() + link.slice(1), list = groups.map(setName).join(' ');
+        if (step && shown === 0) {
+            read.innerHTML = `<b>Start:</b> all ${P.length} points are separate clusters (grey), so nothing is drawn in the tree yet. Each press of <b>Step</b> finds the two closest clusters under <b>${L}</b> linkage and merges them.`;
+        } else if (step) {
+            const [a, b] = latest.kids, A = setName(a.members), B = setName(b.members);
+            const how = link === 'single' ? `the <b>closest</b> pair of points between them, ${names[latest.pair[0]]}-${names[latest.pair[1]]}`
+                : link === 'complete' ? `the <b>farthest</b> pair of points between them, ${names[latest.pair[0]]}-${names[latest.pair[1]]}`
+                : link === 'average' ? `the <b>mean</b> of all ${a.members.length} x ${b.members.length} point-to-point distances`
+                : `Ward's cost of joining them: how much the within-cluster spread would grow, which depends on the distance between their centres (marked x) and on their sizes`;
+            read.innerHTML = `<b>Merge ${shown}:</b> ${A} + ${B} at height <b>${V.fmt(latest.h, 2)}</b>. ${L} linkage measures ${how}, and no other pair of clusters is closer. In the tree this merge is the <b style="color:${NEW}">amber bar</b>, drawn at that height. ${groups.length} cluster${groups.length === 1 ? '' : 's'} now: ${list}.`
+                + (shown === total ? ' Everything is merged. Press <b>Show full tree</b> to get the cut line back.' : '');
+        } else {
+            const n = groups.length;
+            read.innerHTML = `${L} linkage. Merge heights: ${merges.map(m => V.fmt(m.h, 2)).join(', ')}. The cut at ${cut.toFixed(2)} undoes every merge above it and crosses <b>${n}</b> vertical branch${n === 1 ? '' : 'es'}, giving ${n} cluster${n === 1 ? '' : 's'}: ${list}. Press <b>Step</b> to rebuild the tree one merge at a time. Leaf order can change without changing the merges.`;
+        }
     }
     build();
 };
