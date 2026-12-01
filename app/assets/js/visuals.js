@@ -1390,28 +1390,63 @@ ML_VIS.l4_text_pipeline = function (root) {
 
 ML_VIS.l4_tfidf = function (root) {
     let docs = ['the machine is running normally', 'the machine has a bearing failure', 'the machine needs oil and the machine is noisy', 'the compressor failure after bearing noise in the machine'];
-    let view = 'tfidf', bigrams = false;
+    let view = 'tfidf', bigrams = false, base = '10', pick = null;
     const areas = V.h('div', { class: 'vis-docs' }), out = V.h('div', { class: 'vis-table-wrap' }), heat = V.h('div', { class: 'vis-table-wrap' }), read = V.h('p', { class: 'vis-readout' });
-    docs.forEach((d, i) => { const t = V.h('textarea', { rows: 2, class: 'vis-input', 'aria-label': 'Document ' + (i + 1) }); t.value = d; t.addEventListener('input', () => { docs[i] = t.value; draw(); }); areas.append(V.h('label', {}, V.h('small', {}, 'Doc ' + (i + 1)), t)); });
-    root.append(areas, V.h('div', { class: 'vis-row' }, V.seg([['bow', 'Bag of Words counts'], ['tfidf', 'TF-IDF weights']], view, v => { view = v; draw(); }), V.seg([[false, 'unigrams'], [true, '+ bigrams']], false, v => { bigrams = v; draw(); })), out, read, heat);
+    // each box grows to fit its text; clear a box to drop that document
+    const fit = t => { if (!t.offsetParent) return; t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; };
+    const boxes = docs.map((d, i) => { const t = V.h('textarea', { rows: 2, class: 'vis-input', placeholder: 'empty: this document is left out', 'aria-label': 'Document ' + (i + 1) }); t.value = d; t.addEventListener('input', () => { docs[i] = t.value; fit(t); draw(); }); areas.append(V.h('label', {}, V.h('small', {}, 'Doc ' + (i + 1)), t)); return t; });
+    if (window.IntersectionObserver) new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) boxes.forEach(fit); }).observe(areas);
+    if (window.ResizeObserver) new ResizeObserver(() => boxes.forEach(fit)).observe(areas);
+    root.append(areas, V.h('div', { class: 'vis-row' },
+        V.seg([['bow', 'Bag of Words counts'], ['tfidf', 'TF-IDF weights']], view, v => { view = v; draw(); }),
+        V.seg([[false, 'unigrams'], [true, '+ bigrams']], false, v => { bigrams = v; draw(); }),
+        V.seg([['10', 'log₁₀'], ['e', 'ln']], base, v => { base = v; draw(); })), out, read, heat);
+    // click a TF-IDF cell to see its calculation
+    out.addEventListener('click', e => { const td = e.target.closest('td[data-t]'); if (!td) return; pick = { t: td.dataset.t, d: +td.dataset.d }; draw(); });
     function draw() {
-        const toks = docs.map(d => { const w = (d.toLowerCase().match(/[a-z0-9_]+/g) || []); return bigrams ? w.concat(w.slice(1).map((x, i) => w[i] + ' ' + x)) : w; });
-        const vocab = [...new Set(toks.flat())].sort(), N = docs.length;
+        // empty documents are dropped: they get no column and do not count towards N
+        const all = docs.map(d => { const w = (d.toLowerCase().match(/[a-z0-9_]+/g) || []); return bigrams ? w.concat(w.slice(1).map((x, i) => w[i] + ' ' + x)) : w; });
+        const ids = all.map((_, i) => i).filter(i => all[i].length), toks = ids.map(i => all[i]);
+        const name = k => 'Doc ' + (ids[k] + 1), N = toks.length;
+        if (!N) { out.innerHTML = ''; heat.innerHTML = ''; read.innerHTML = 'Type something into at least one document.'; return; }
+        const vocab = [...new Set(toks.flat())].sort();
         const df = Object.fromEntries(vocab.map(t => [t, toks.filter(d => d.includes(t)).length]));
-        const idf = t => Math.log(N / df[t]);
-        const mat = toks.map(d => vocab.map(t => { const c = d.filter(x => x === t).length; return view === 'bow' ? c : (d.length ? c / d.length : 0) * idf(t); }));
+        const LOG = base === '10' ? 'log₁₀' : 'ln';
+        const idf = t => base === '10' ? Math.log10(N / df[t]) : Math.log(N / df[t]);
+        const count = (d, t) => d.filter(x => x === t).length;
+        const mat = toks.map(d => vocab.map(t => { const c = count(d, t); return view === 'bow' ? c : (d.length ? c / d.length : 0) * idf(t); }));
         const max = Math.max(1e-9, ...mat.flat());
-        const shown = vocab.filter(t => !bigrams || mat.some((r, i) => r[vocab.indexOf(t)] > 0)).slice(0, 24);
-        out.innerHTML = `<table class="vis-table vis-heat"><tr><th>term</th>${docs.map((_, i) => `<th>Doc ${i + 1}</th>`).join('')}${view === 'tfidf' ? '<th>IDF</th>' : ''}</tr>` +
-            shown.map(t => { const j = vocab.indexOf(t); return `<tr><td><b>${t}</b></td>${mat.map(r => `<td style="background:rgba(225,29,72,${(r[j] / max * 0.75).toFixed(2)})">${view === 'bow' ? r[j] : V.fmt(r[j], 2)}</td>`).join('')}${view === 'tfidf' ? `<td class="idf">${V.fmt(idf(t), 2)}</td>` : ''}</tr>`; }).join('') + '</table>' +
+        const shown = vocab.filter(t => !bigrams || mat.some(r => r[vocab.indexOf(t)] > 0)).slice(0, 24);
+        // worked cell: the one clicked, else the first shown term with a nonzero weight
+        if (!pick || !shown.includes(pick.t) || ids.indexOf(pick.d) < 0 || !all[pick.d].includes(pick.t)) {
+            pick = null;
+            for (const t of shown) { const k = toks.findIndex(x => x.includes(t)); if (k >= 0 && df[t] < N) { pick = { t, d: ids[k] }; break; } }
+        }
+        const isPick = (t, i) => view === 'tfidf' && pick && pick.t === t && pick.d === ids[i];
+        out.innerHTML = `<table class="vis-table vis-heat"><tr><th>term</th>${toks.map((_, i) => `<th>${name(i)}</th>`).join('')}${view === 'tfidf' ? `<th>IDF (${LOG})</th>` : ''}</tr>` +
+            shown.map(t => { const j = vocab.indexOf(t); return `<tr><td><b>${t}</b></td>${mat.map((r, i) => `<td data-t="${t}" data-d="${ids[i]}" style="background:rgba(225,29,72,${(r[j] / max * 0.75).toFixed(2)});${view === 'tfidf' ? 'cursor:pointer;' : ''}${isPick(t, i) ? 'outline:3px solid #0f172a;outline-offset:-3px;' : ''}">${view === 'bow' ? r[j] : V.fmt(r[j], 3)}</td>`).join('')}${view === 'tfidf' ? `<td class="idf">${V.fmt(idf(t), 3)}</td>` : ''}</tr>`; }).join('') + '</table>' +
             (vocab.length > shown.length ? `<small>showing ${shown.length} of ${vocab.length} terms</small>` : '');
         const everywhere = vocab.filter(t => df[t] === N);
-        read.innerHTML = view === 'bow' ? 'Raw counts: frequent generic words such as "the" and "machine" get the biggest numbers.' : `IDF(t) = log(N / df(t)) with N = ${N}. ${everywhere.length ? `<b>${everywhere.join(', ')}</b> appear in every document → IDF = log(1) = 0, so their weight vanishes.` : ''} Rare, distinctive terms like "failure" and "compressor" get the strongest weights.`;
+        if (view === 'bow') read.innerHTML = 'Raw counts: frequent generic words such as "the" and "machine" get the biggest numbers.';
+        else {
+            const unit = bigrams ? 'terms' : 'words';
+            let worked = '';
+            if (pick) {
+                const d = all[pick.d], c = count(d, pick.t), tf = c / d.length, w = idf(pick.t);
+                worked = `<br><b>Worked cell</b> (click any cell to change it): "${pick.t}" in Doc ${pick.d + 1}. TF = ${c} / ${d.length} ${unit} = ${V.fmt(tf, 3)}. It appears in df = ${df[pick.t]} of N = ${N} documents, so IDF = ${LOG}(${N} / ${df[pick.t]}) = ${V.fmt(w, 3)}. TF-IDF = ${V.fmt(tf, 3)} x ${V.fmt(w, 3)} = <b>${V.fmt(tf * w, 3)}</b>.`;
+            }
+            const dropped = docs.length - N;
+            read.innerHTML = `TF = count of the term in the document / number of ${unit} in that document. IDF(t) = ${LOG}(N / df(t)) with N = ${N}${dropped ? ` (${dropped} empty document${dropped > 1 ? 's' : ''} left out)` : ''}. `
+                + (everywhere.length ? `<b>${everywhere.join(', ')}</b> appear in every document → IDF = ${LOG}(1) = 0, so their weight vanishes. ` : '')
+                + `Rare, distinctive terms get the strongest weights. The slide writes "log" without a base: log₁₀ is the usual choice by hand, while ln makes every IDF 2.303 times bigger. The ranking of terms is the same either way, so just state the base you use.`
+                + worked;
+        }
         // Cosine similarity
-        const vec = toks.map(d => vocab.map(t => d.filter(x => x === t).length * (view === 'tfidf' ? idf(t) : 1)));
+        const vec = toks.map(d => vocab.map(t => count(d, t) * (view === 'tfidf' ? idf(t) : 1)));
         const cos = (a, b) => { const dot = a.reduce((s, x, i) => s + x * b[i], 0), na = Math.hypot(...a), nb = Math.hypot(...b); return na && nb ? dot / na / nb : 0; };
-        heat.innerHTML = `<b style="display:block;margin:8px 0 4px">Cosine similarity between documents (${view === 'bow' ? 'counts' : 'TF-IDF'})</b><table class="vis-table vis-heat"><tr><th></th>${docs.map((_, i) => `<th>Doc ${i + 1}</th>`).join('')}</tr>` +
-            vec.map((a, i) => `<tr><td><b>Doc ${i + 1}</b></td>${vec.map(b => { const c = cos(a, b); return `<td style="background:rgba(2,132,199,${(c * 0.7).toFixed(2)})">${V.fmt(c, 2)}</td>`; }).join('')}</tr>`).join('') + '</table>';
+        heat.innerHTML = `<b style="display:block;margin:8px 0 4px">Cosine similarity between documents (${view === 'bow' ? 'counts' : 'TF-IDF'})</b><table class="vis-table vis-heat"><tr><th></th>${toks.map((_, i) => `<th>${name(i)}</th>`).join('')}</tr>` +
+            vec.map((a, i) => `<tr><td><b>${name(i)}</b></td>${vec.map(b => { const c = cos(a, b); return `<td style="background:rgba(2,132,199,${(c * 0.7).toFixed(2)})">${V.fmt(c, 2)}</td>`; }).join('')}</tr>`).join('') + '</table>'
+            + (view === 'tfidf' ? '<small>Switching log₁₀ / ln does not change these: it multiplies every weight by the same 2.303, and cosine ignores vector length. Dividing by document length (TF) is also a per-document scale, so it cancels too. Removing a document does change them, because N and so every IDF changes.</small>' : '');
     }
     draw();
 };

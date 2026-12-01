@@ -2281,8 +2281,10 @@
         .vis-prow > b { font-family: Kalam, cursive; font-size: 15px; color: var(--accent, #0f172a); }
         .vis-prow > small { grid-column: 2; color: #94a3b8; }
         .vis-docs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-bottom: 8px; }
-        .vis-docs label { display: grid; gap: 2px; }
-        .vis-docs textarea { resize: vertical; }
+        .vis-docs label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 8px; }
+        .vis-docs label small { padding-top: 9px; white-space: nowrap; }
+        .vis-docs textarea { width: 100%; box-sizing: border-box; resize: none; overflow: hidden; line-height: 1.45; min-height: 38px; field-sizing: content; }
+        .vis-docs textarea:placeholder-shown { background: #f8fafc; border-style: dashed; }
         .vis-heat td { min-width: 40px; }
         .vis-featgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin: 8px 0; }
         .vis-feat { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; background: #fff; }
