@@ -2599,6 +2599,17 @@
 .overall-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .overall-links .py-src { font-size: 13px; padding: 6px 11px; }
 .nav-btn.nav-overall { font-weight: 800; }
+.vis-heat td.tf-in { outline: 2px dashed #2563eb; outline-offset: -3px; }
+.vis-heat td.tf-pick { outline: 3px solid #0f172a; outline-offset: -3px; box-shadow: inset 0 0 0 5px #fecdd3; font-weight: 800; }
+.vis-heat th.tf-col { background: #dbeafe; color: #1e3a8a; }
+.tf-times { font-size: 10px; font-weight: 800; color: #1d4ed8; margin-left: 2px; }
+.tf-num { color: #be123c; background: #ffe4e6; border-radius: 5px; padding: 0 5px; font-weight: 800; }
+.tf-den { color: #1d4ed8; background: #dbeafe; border-radius: 5px; padding: 0 5px; font-weight: 800; }
+.tf-chips-head { display: block; margin-top: 8px; font-size: 12.5px; }
+.tf-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tf-chip { display: inline-flex; align-items: center; gap: 5px; border: 2px dashed #2563eb; background: #fff; border-radius: 8px; padding: 3px 8px; font-size: 13px; font-weight: 650; color: #0f172a; }
+.tf-chip i { font-style: normal; font-size: 10px; font-weight: 800; color: #64748b; }
+.tf-chip.hit { border: 2px solid #be123c; background: #ffe4e6; color: #9f1239; }
 
         /* Helper classes (generated from former inline styles) */
         .ta-r { text-align: right; }

@@ -1416,15 +1416,21 @@ ML_VIS.l4_tfidf = function (root) {
         const count = (d, t) => d.filter(x => x === t).length;
         const mat = toks.map(d => vocab.map(t => { const c = count(d, t); return view === 'bow' ? c : (d.length ? c / d.length : 0) * idf(t); }));
         const max = Math.max(1e-9, ...mat.flat());
-        const shown = vocab.filter(t => !bigrams || mat.some(r => r[vocab.indexOf(t)] > 0)).slice(0, 24);
-        // worked cell: the one clicked, else the first shown term with a nonzero weight
-        if (!pick || !shown.includes(pick.t) || ids.indexOf(pick.d) < 0 || !all[pick.d].includes(pick.t)) {
+        // worked cell: the one clicked, else the first term with a nonzero weight
+        if (!pick || ids.indexOf(pick.d) < 0 || !all[pick.d].includes(pick.t)) {
             pick = null;
-            for (const t of shown) { const k = toks.findIndex(x => x.includes(t)); if (k >= 0 && df[t] < N) { pick = { t, d: ids[k] }; break; } }
+            for (const t of vocab) { const k = toks.findIndex(x => x.includes(t)); if (k >= 0 && df[t] < N) { pick = { t, d: ids[k] }; break; } }
         }
+        // with bigrams, hide all-zero rows, except the terms of the worked cell's document (they make up its TF denominator)
+        const inWorked = t => view === 'tfidf' && pick && all[pick.d].includes(t);
+        const shown = vocab.filter(t => !bigrams || inWorked(t) || mat.some(r => r[vocab.indexOf(t)] > 0)).slice(0, 40);
         const isPick = (t, i) => view === 'tfidf' && pick && pick.t === t && pick.d === ids[i];
-        out.innerHTML = `<table class="vis-table vis-heat"><tr><th>term</th>${toks.map((_, i) => `<th>${name(i)}</th>`).join('')}${view === 'tfidf' ? `<th>IDF (${LOG})</th>` : ''}</tr>` +
-            shown.map(t => { const j = vocab.indexOf(t); return `<tr><td><b>${t}</b></td>${mat.map((r, i) => `<td data-t="${t}" data-d="${ids[i]}" style="background:rgba(225,29,72,${(r[j] / max * 0.75).toFixed(2)});${view === 'tfidf' ? 'cursor:pointer;' : ''}${isPick(t, i) ? 'outline:3px solid #0f172a;outline-offset:-3px;' : ''}">${view === 'bow' ? r[j] : V.fmt(r[j], 3)}</td>`).join('')}${view === 'tfidf' ? `<td class="idf">${V.fmt(idf(t), 3)}</td>` : ''}</tr>`; }).join('') + '</table>' +
+        // the worked cell's document: every term in it is part of the TF denominator
+        const inPickDoc = (t, i) => view === 'tfidf' && pick && pick.d === ids[i] && count(toks[i], t) > 0;
+        const cellCls = (t, i) => isPick(t, i) ? ' class="tf-pick"' : inPickDoc(t, i) ? ' class="tf-in"' : '';
+        const times = (t, i) => inPickDoc(t, i) && count(toks[i], t) > 1 ? `<sup class="tf-times">x${count(toks[i], t)}</sup>` : '';
+        out.innerHTML = `<table class="vis-table vis-heat"><tr><th>term</th>${toks.map((_, i) => `<th${view === 'tfidf' && pick && pick.d === ids[i] ? ' class="tf-col"' : ''}>${name(i)}</th>`).join('')}${view === 'tfidf' ? `<th>IDF (${LOG})</th>` : ''}</tr>` +
+            shown.map(t => { const j = vocab.indexOf(t); return `<tr><td><b>${t}</b></td>${mat.map((r, i) => `<td data-t="${t}" data-d="${ids[i]}"${cellCls(t, i)} style="background:rgba(225,29,72,${(r[j] / max * 0.75).toFixed(2)});${view === 'tfidf' ? 'cursor:pointer;' : ''}">${view === 'bow' ? r[j] : V.fmt(r[j], 3)}${times(t, i)}</td>`).join('')}${view === 'tfidf' ? `<td class="idf">${V.fmt(idf(t), 3)}</td>` : ''}</tr>`; }).join('') + '</table>' +
             (vocab.length > shown.length ? `<small>showing ${shown.length} of ${vocab.length} terms</small>` : '');
         const everywhere = vocab.filter(t => df[t] === N);
         if (view === 'bow') read.innerHTML = 'Raw counts: frequent generic words such as "the" and "machine" get the biggest numbers.';
@@ -1433,7 +1439,10 @@ ML_VIS.l4_tfidf = function (root) {
             let worked = '';
             if (pick) {
                 const d = all[pick.d], c = count(d, pick.t), tf = c / d.length, w = idf(pick.t);
-                worked = `<br><b>Worked cell</b> (click any cell to change it): "${pick.t}" in Doc ${pick.d + 1}. TF = ${c} / ${d.length} ${unit} = ${V.fmt(tf, 3)}. It appears in df = ${df[pick.t]} of N = ${N} documents, so IDF = ${LOG}(${N} / ${df[pick.t]}) = ${V.fmt(w, 3)}. TF-IDF = ${V.fmt(tf, 3)} x ${V.fmt(w, 3)} = <b>${V.fmt(tf * w, 3)}</b>.`;
+                const chips = d.map((x, k) => `<span class="tf-chip${x === pick.t ? ' hit' : ''}"><i>${k + 1}</i>${x}</span>`).join('');
+                worked = `<br><b>Worked cell</b> (click any cell to change it): "${pick.t}" in Doc ${pick.d + 1}. TF = <span class="tf-num">${c}</span> / <span class="tf-den">${d.length}</span> ${unit} = ${V.fmt(tf, 3)}.`
+                    + ` It appears in df = ${df[pick.t]} of N = ${N} documents, so IDF = ${LOG}(${N} / ${df[pick.t]}) = ${V.fmt(w, 3)}. TF-IDF = ${V.fmt(tf, 3)} x ${V.fmt(w, 3)} = <b>${V.fmt(tf * w, 3)}</b>.`
+                    + `<span class="tf-chips-head">Doc ${pick.d + 1} split into its ${d.length} ${unit}: <span class="tf-num">red</span> = "${pick.t}", counted in the numerator (${c}); <span class="tf-den">every chip</span> counts in the denominator (${d.length}). In the table, the dashed cells in the Doc ${pick.d + 1} column are those ${unit}${d.length > new Set(d).size ? ' (x2 = appears twice)' : ''}.</span><span class="tf-chips">${chips}</span>`;
             }
             const dropped = docs.length - N;
             read.innerHTML = `TF = count of the term in the document / number of ${unit} in that document. IDF(t) = ${LOG}(N / df(t)) with N = ${N}${dropped ? ` (${dropped} empty document${dropped > 1 ? 's' : ''} left out)` : ''}. `
