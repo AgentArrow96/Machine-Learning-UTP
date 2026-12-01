@@ -1463,12 +1463,24 @@ ML_VIS.l4_tfidf = function (root) {
 ML_VIS.l4_cosine = function (root) {
     const W = 420, H = 300, O = { x: 60, y: 250 }, svg = V.svg(W, H, 'vis-drag'), read = V.h('p', { class: 'vis-readout' });
     let A = { x: 260, y: 90 }, B = { x: 300, y: 190 }, drag = null;
-    root.append(V.h('div', { class: 'vis-row' }, V.btn('Make B twice as long', () => { B = { x: O.x + (B.x - O.x) * 2, y: O.y + (B.y - O.y) * 2 }; clamp(B); draw(); }), V.btn('Point B the same way as A', () => { const s = Math.hypot(B.x - O.x, B.y - O.y) / Math.hypot(A.x - O.x, A.y - O.y); B = { x: O.x + (A.x - O.x) * s, y: O.y + (A.y - O.y) * s }; clamp(B); draw(); })), svg, read,
-        V.h('p', { class: 'vis-note' }, 'Drag the arrow heads. Each arrow is a document vector (two terms shown).'));
-    const clamp = p => { p.x = Math.min(W - 10, Math.max(O.x + 1, p.x)); p.y = Math.max(10, Math.min(O.y - 1, p.y)); };
+    let note = '';
+    // keep every arrow inside the plot WITHOUT changing its direction: shorten it along its own line
+    const MX = W - 12 - O.x, MY = O.y - 14, fitScale = (dx, dy) => Math.min(1, dx > 0 ? MX / dx : 1, dy > 0 ? MY / dy : 1);
+    const clamp = p => { let dx = Math.max(0, p.x - O.x), dy = Math.max(0, O.y - p.y); if (dx + dy < 1e-6) dx = 1; const k = fitScale(dx, dy); p.x = O.x + dx * k; p.y = O.y - dy * k; };
+    const scaleAbout = (p, k) => ({ x: O.x + (p.x - O.x) * k, y: O.y + (p.y - O.y) * k });
+    const twice = () => {
+        // if 2B would leave the plot, zoom out first (shrink A and B together), so the angle stays exactly the same
+        const k = fitScale(2 * (B.x - O.x), 2 * (O.y - B.y));
+        if (Math.hypot(A.x - O.x, A.y - O.y) * k < 26) { note = 'A would become too short to see. Drag B back towards the origin (or A outwards) and try again. '; draw(); return; }
+        if (k < 1) { A = scaleAbout(A, k); B = scaleAbout(B, k); note = 'Zoomed out so the longer arrow fits; both arrows shrank by the same factor, so the angle is unchanged. '; } else note = '';
+        B = scaleAbout(B, 2); draw();
+    };
+    const same = () => { const s = Math.hypot(B.x - O.x, B.y - O.y) / Math.hypot(A.x - O.x, A.y - O.y); B = scaleAbout(A, s); clamp(B); note = ''; draw(); };
+    root.append(V.h('div', { class: 'vis-row' }, V.btn('Make B twice as long', twice), V.btn('Point B the same way as A', same)), svg, read,
+        V.h('p', { class: 'vis-note' }, 'Drag the arrow heads. Each arrow is a document vector (two terms shown). Arrows stay inside the plot: dragging past the edge shortens the arrow along its own direction, so the angle you see is the angle you get.'));
     const pos = e => { const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY; return pt.matrixTransform(svg.getScreenCTM().inverse()); };
     svg.addEventListener('pointerdown', e => { const p = pos(e); drag = Math.hypot(p.x - A.x, p.y - A.y) < Math.hypot(p.x - B.x, p.y - B.y) ? A : B; svg.setPointerCapture(e.pointerId); });
-    svg.addEventListener('pointermove', e => { if (!drag) return; const p = pos(e); drag.x = p.x; drag.y = p.y; clamp(drag); draw(); });
+    svg.addEventListener('pointermove', e => { if (!drag) return; const p = pos(e); drag.x = p.x; drag.y = p.y; clamp(drag); note = ''; draw(); });
     svg.addEventListener('pointerup', () => drag = null);
     function draw() {
         V.clear(svg); const rr = V.rng(2);
@@ -1478,8 +1490,9 @@ ML_VIS.l4_cosine = function (root) {
         const r = 50, aa = Math.atan2(-a[1], a[0]), ab = Math.atan2(-b[1], b[0]);
         svg.append(V.s('path', { d: `M${O.x + r * Math.cos(aa)} ${O.y + r * Math.sin(aa)} A${r} ${r} 0 0 ${ab > aa ? 1 : 0} ${O.x + r * Math.cos(ab)} ${O.y + r * Math.sin(ab)}`, fill: 'none', stroke: V.C.amber, 'stroke-width': 2 }));
         V.arrow(svg, O.x, O.y, A.x, A.y, V.C.sky, 3, rr); V.arrow(svg, O.x, O.y, B.x, B.y, V.C.rose, 3, rr);
-        [[A, 'A', V.C.sky], [B, 'B', V.C.rose]].forEach(([p, n, col]) => { svg.append(V.s('circle', { cx: p.x, cy: p.y, r: 9, fill: col, opacity: .25 })); V.text(svg, p.x + 14, p.y - 10, n, { size: 16, weight: 700, color: col }); });
-        read.innerHTML = `θ = <b>${V.fmt(th, 1)}°</b> → cos θ = <b>${V.fmt(c, 3)}</b>. ${c > 0.95 ? 'Very similar documents (same direction) - length does not matter.' : c < 0.2 ? 'Nearly orthogonal: the documents share almost no terms.' : 'Partly similar.'}`;
+        [[A, 'A', V.C.sky], [B, 'B', V.C.rose]].forEach(([p, n, col]) => { svg.append(V.s('circle', { cx: p.x, cy: p.y, r: 9, fill: col, opacity: .25 })); const left = p.x > W - 34, top = p.y < 26; V.text(svg, p.x + (left ? -16 : 14), p.y + (top ? 20 : -10), n, { size: 16, weight: 700, color: col, anchor: left ? 'end' : 'start' }); });
+        const unit = 40, la = Math.hypot(...a) / unit, lb = Math.hypot(...b) / unit;
+        read.innerHTML = note + `A = (${V.fmt(a[0] / unit, 1)}, ${V.fmt(a[1] / unit, 1)}), B = (${V.fmt(b[0] / unit, 1)}, ${V.fmt(b[1] / unit, 1)}) as (cat, dog) counts; ‖A‖ = ${V.fmt(la, 2)}, ‖B‖ = ${V.fmt(lb, 2)}. θ = <b>${V.fmt(th, 1)}°</b> → cos θ = <b>${V.fmt(c, 3)}</b>. ${c > 0.95 ? 'Very similar documents (same direction) - length does not matter.' : c < 0.2 ? 'Nearly orthogonal: the documents share almost no terms.' : 'Partly similar.'}`;
     }
     draw();
 };
