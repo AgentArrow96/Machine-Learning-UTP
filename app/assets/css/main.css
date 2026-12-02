@@ -2683,6 +2683,8 @@
 .py-src { border: 1px solid var(--accent); color: var(--accent); background: #fff; border-radius: 8px; padding: 3px 9px; font-size: 12px; font-weight: 750; cursor: pointer; }
 .py-src:hover { background: var(--soft); }
 .py-legend { color: #64748b; font-size: 13px; margin: 0 0 10px; }
+.py-fig { overflow-x: auto; background: #fff; border: 1px solid #d1fae5; border-radius: 12px; margin: 10px 0; padding: 8px; }
+.py-svg { display: block; width: 100%; min-width: 760px; height: auto; }
 @media (max-width: 640px) {
   .py-paper-body, .py-paper > summary { padding-left: 14px; padding-right: 14px; }
   .py-qline { grid-template-columns: auto 1fr; }
